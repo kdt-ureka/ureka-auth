@@ -1,0 +1,55 @@
+spring:
+  datasource:
+    url: jdbc:postgresql://127.0.0.1:54329/ureka_auth_test
+    username: postgres
+    password: ""
+  data:
+    redis:
+      host: 127.0.0.1
+      port: 63799
+
+ureka:
+  security:
+    internal-token: test-internal-token
+    jwt-public-key: |
+      -----BEGIN PUBLIC KEY-----
+      MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwd6H3AcoJANdLhBXL7wp
+      xy1NcCJVtzuMWlvFCYswdGRtK07co84Iy2HTih53cQFbQUDnKQe6PX79TU3l2gJL
+      aSSjGnM/sf7bu2zT4uXgXFi3u1oODcE8w9mQKf39MeEXO9ilklAogAjCTob5yNnn
+      c55z+ppafmirnTT1KyshWU8WZhyZ42sXdeyRsEK52dAQmpyt3g8LBxu2QRKUMrhh
+      1QT89fMjSrtHbll7TAVmyRPOI33Sbe/8Pj/qbnOvGGQ4w5IBhgDkTLEy3/I7NCXB
+      d2Re5wDRNJusZEKLT7X0w/LJOuQV6LYFzOZUH/E41i01sj4ItxXlbr3TYZsI0GAb
+      yQIDAQAB
+      -----END PUBLIC KEY-----
+  auth:
+    jwt-private-key: |
+      -----BEGIN PRIVATE KEY-----
+      MIIEvAIBADANBgkqhkiG9w0BAQEFAASCBKYwggSiAgEAAoIBAQDB3ofcBygkA10u
+      EFcvvCnHLU1wIlW3O4xaW8UJizB0ZG0rTtyjzgjLYdOKHndxAVtBQOcpB7o9fv1N
+      TeXaAktpJKMacz+x/tu7bNPi5eBcWLe7Wg4NwTzD2ZAp/f0x4Rc72KWSUCiACMJO
+      hvnI2edznnP6mlp+aKudNPUrKyFZTxZmHJnjaxd17JGwQrnZ0BCanK3eDwsHG7ZB
+      EpQyuGHVBPz18yNKu0duWXtMBWbJE84jfdJt7/w+P+puc68YZDjDkgGGAORMsTLf
+      8js0JcF3ZF7nANE0m6xkQotPtfTD8sk65BXotgXM5lQf8TjWLTWyPgi3FeVuvdNh
+      mwjQYBvJAgMBAAECgf9bWb58yvzGfrUKPeqIdh4LixVrj+MBzKEXianBdk4gVY3T
+      H0VvF/8TbYUvs/bpX7Bobi/6+sAmQJK4U8se5RAm4NEa3VQ2h8mZFEjdcDJ/1GG4
+      S+6orWHqv7cKbksyMl4Y5XY/9KzE4thqY0Mu+2QknVQPkH3fGSrlJwvBqsJKaQlN
+      EFNv2NBDNVo8Ndj/tGKW3glAjRzGCJRYhDQknjB5nddDY30y3AuuwrsUS/RPKl8A
+      Dux3rkAUZASQyyozsfRKExVbHQuE9FvyfcILcN/02y3tvu/u6cuRbF05rv9t4Gjy
+      MZTs2t0HlZu75J+c+uaCFAao37S+dVlai+ZRrjkCgYEA9WsbTn+ra4pRbavuRUZ0
+      OaLYtie1EGLeg+Q4dniPrnoFA5uUeb9AW85elkmrY/rAjvDp7CMSfFMUS+hm2JKr
+      d0AS2+Zf8eIhX8EsZdtgSOxneMz9MQL5WLWSPEHC2tQ80UlysHzvPq0w1YA6mYhe
+      MTPN0w0I5OGMkrwYIIqxfp0CgYEAyjpunm1QE7s88olTRdnTSMDsL9VtlY4G5vQW
+      k3+o0zWJys9yzhArFzREPZWY7RY5+AX/ZYRFMIts7d+OdSCPbAgn+HFPnWihjM46
+      ZGlonhcN3D8RGyzBL4kPFQDzonHCcdSSsbRrkA4Ugu1jpCI4JcRhhsiLuQQ7a97l
+      psu6lB0CgYAGBngoKDhELqQrJiJ2bvFhjN73MehfG55M7Kh6OCGG7hX7bbFqf8iL
+      uHhYBjz/+mMJ315O3tmQVdXUu0LzJD6zcc5EudY3MQ8Ss8JsScOGZs9vhtDciC8o
+      /2Q0uISZLMbFeKEpNhgFmOjvBPPrWw689IGkIdjLDcKOw7Fv8xfCfQKBgQCA4kyt
+      2601Zhep26ue0Py/WXUt5zA4KJRtjRL2Xl4SfgSbpSrd+Z/84eq79SPJtmirkeb7
+      pBkUn0eFMv1v2JiPmYMf69d50r1jJ+w/Io7ycm7695bHYvacfRWHpVuhJC9wrLHx
+      X7NN1CtuZi0i5kwyhb5CUH38JJ5aWWyzqRP4YQKBgQDEkGZ0tLGejN5gMErjEHS2
+      oV3dVGHjkBBWwv0KgSBJTNf+mdtfSYJSH6Zrz8uDz20PUJVNO7tMe6DefwvAjOWC
+      1JWN8+Vk2WqNwuxzeaMcae3BdYDjrVxJMApqp7aIUTwGQp2DnEShhvQinzaWwjaV
+      +aB+LpXs1oqudTWs5Oytqg==
+      -----END PRIVATE KEY-----
+    code-secret: test-only-email-code-secret
+    cookie-secure: false
