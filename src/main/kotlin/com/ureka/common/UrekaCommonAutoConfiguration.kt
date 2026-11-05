@@ -8,6 +8,7 @@ import io.swagger.v3.oas.models.security.SecurityScheme
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.autoconfigure.AutoConfiguration
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.boot.context.properties.ConfigurationProperties
 import org.springframework.boot.autoconfigure.jackson.Jackson2ObjectMapperBuilderCustomizer
 import org.springframework.boot.context.properties.EnableConfigurationProperties
@@ -76,4 +77,9 @@ class UrekaCommonAutoConfiguration {
     @Bean fun kstInstants() = Jackson2ObjectMapperBuilderCustomizer { KstInstants.apply(it) }
 
     @Bean fun userDetailsService() = UserDetailsService { throw UsernameNotFoundException("not used") }
+
+    // API 명세서 기준 문서 화면. 문서를 끄면 빈을 만들지 않으므로 /scalar도 404가 된다.
+    @Bean
+    @ConditionalOnProperty(prefix = "springdoc.api-docs", name = ["enabled"], havingValue = "true")
+    fun scalarDocsController(@Value("\${spring.application.name:ureka}") name: String) = ScalarDocsController(name)
 }

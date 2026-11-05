@@ -36,7 +36,7 @@ SERVER_PORT=8081 java -jar build/libs/app.jar
 ./gradlew test
 ```
 
-API 문서는 `API_DOCS_ENABLED=true`일 때 `/v3/api-docs`와 `/swagger-ui/index.html`에 열립니다.
+API 문서는 `API_DOCS_ENABLED=true`일 때 열립니다. 기준 화면은 API 명세서가 정한 **Scalar `/scalar`**이고, `/swagger-ui/index.html`도 같이 제공합니다(토큰을 넣고 호출해 보기 편합니다). 원본 JSON은 `/v3/api-docs`입니다. `/scalar`는 화면 스크립트를 CDN에서 받으므로 망이 막힌 환경에서는 swagger-ui를 씁니다.
 
 ## 환경 변수
 
