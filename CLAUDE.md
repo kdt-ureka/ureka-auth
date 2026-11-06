@@ -5,7 +5,7 @@
 ## 판단 우선순위 (위가 우선)
 
 1. 규의 최신 지시
-2. 요구사항·API·ERD·Validation **v1.0**
+2. 기준 문서: 요구사항 v1.0, API 명세서 v1.0, Validation v1.0, **ERD v1.1** (원본은 `ureka-docs`)
 3. 이 레포의 코드 구조, 빌드 설정, 린터
 4. 공통 컨벤션과 Python 컨벤션 (참고용)
 5. 슈퍼파워 스킬은 계획·테스트·검증 절차로만 사용
@@ -25,6 +25,8 @@
 
 Kotlin + Spring Boot 3.5.16 / Kotlin 1.9.25 / Java 21 / Gradle.
 Kotlin은 별도 컨벤션이 없으므로 이 레포의 기존 방식을 따른다.
-현재 DB의 기준은 이 레포의 Flyway(`src/main/resources/db/migration`)다.
+DB 설계의 기준은 `ureka-docs/db/erd-v1.1`이다. 이 레포의 Flyway
+(`src/main/resources/db/migration`)는 그 설계를 auth 스키마에 적용한 것이고,
+둘이 다르면 ERD가 맞다.
 테스트는 PostgreSQL 54329와 Redis 63799가 필요하다. `scripts/test-env.sh start`로 띄운다.
 API 문서 화면은 `/scalar`다(`API_DOCS_ENABLED=true`일 때).
