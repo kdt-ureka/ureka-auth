@@ -4,7 +4,7 @@
 
 Ureka 인증 서비스. 이메일 인증, 가입, 로그인, 토큰 재발급(쿠키 `refreshToken`, 경로 `/api/auth/v1`), 비회원 토큰, 약관, 계정 수정, 탈퇴(채팅·콘텐츠로 전파)를 담당합니다. 외부 경로는 `/api/auth/v1`입니다.
 
-Kotlin 1.9.25 / Spring Boot 3.5.16 / Java 21 / Gradle 8.14.5를 사용합니다. API는 `ureka_API명세서_v2`, DB는 ERD 1부(단일 DB `ureka`, 스키마는 Flyway가 만듭니다)를 따릅니다. 공통 코드(`com.ureka.common`: 오류 형식, 토큰 검증, 내부 토큰 필터, 요청 ID, 엄격한 JSON)는 세 Spring 서비스에 같은 내용으로 들어 있습니다.
+Kotlin 1.9.25 / Spring Boot 3.5.16 / Java 21 / Gradle 8.14.5를 사용합니다. API는 `ureka_API명세서_v1.0`, DB는 ERD 1부(단일 DB `ureka`, 스키마는 Flyway가 만듭니다)를 따릅니다. 공통 코드(`com.ureka.common`: 오류 형식, 토큰 검증, 내부 토큰 필터, 요청 ID, 엄격한 JSON)는 세 Spring 서비스에 같은 내용으로 들어 있습니다.
 
 ## Docker로 실행
 
@@ -18,7 +18,7 @@ curl -fsS http://localhost:8081/readyz
 ```
 
 - 컨테이너 안 포트는 8080, 호스트 포트는 8081입니다.
-- 단독으로 띄우면 DB·Redis가 없어 `/readyz`가 503입니다. 전체를 함께 띄우는 compose는 `kdt-ureka/ureka-local/compose.yml`에 있습니다.
+- 단독으로 띄우면 DB·Redis가 없어 `/readyz`가 503입니다. 전체를 함께 띄우는 compose는 `kdt-ureka/ureka-local/docker/compose.yml`에 있습니다.
 
 ## Java 21로 직접 실행
 
