@@ -32,7 +32,7 @@ SERVER_PORT=8081 java -jar build/libs/app.jar
 
 ## 테스트
 
-테스트는 Docker 없이 `127.0.0.1:54329`의 PostgreSQL(사용자 `postgres`, 비밀번호 없음, DB `ureka_auth_test`·`ureka_content_test`·`ureka_chat_test`)과 `127.0.0.1:63799`의 Redis를 씁니다. Ubuntu에서는 `scripts/test-env.sh start`로 띄우고, macOS에서는 같은 포트로 직접 띄웁니다. CI는 service container로 같은 포트를 엽니다.
+테스트는 Docker 없이 `127.0.0.1:54329`의 PostgreSQL(사용자 `postgres`, 비밀번호 없음, DB `ureka_auth_test`·`ureka_content_test`·`ureka_chat_test`)과 `127.0.0.1:63799`의 Redis를 씁니다. `scripts/test-env.sh start`(그만둘 때 `stop`, 상태 `status`)가 macOS(Homebrew)와 Linux(apt) 모두에서 띄웁니다. PostgreSQL 18·pgvector·Redis가 없으면 스크립트가 설치 명령을 알려 주고 멈춥니다. CI는 service container로 같은 포트를 엽니다.
 
 ```sh
 ./gradlew test
