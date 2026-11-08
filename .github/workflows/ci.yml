@@ -21,7 +21,28 @@ jobs:
   build:
     name: Backend test and build
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
+    # 통합 테스트가 쓰는 테스트용 PostgreSQL(54329)과 Redis(63799). scripts/test-env.sh와 같은 포트다.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ['54329:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7
+        ports: ['63799:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - name: Check out source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -33,6 +54,11 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: gradle
+      - name: Create test databases
+        run: |
+          for db in ureka_auth_test ureka_content_test ureka_chat_test; do
+            psql -h 127.0.0.1 -p 54329 -U postgres -c "create database $db"
+          done
       - name: Test and build
         run: bash ./gradlew --no-daemon test bootJar
 

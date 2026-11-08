@@ -1,15 +1,62 @@
-spring:
-  application:
-    name: ureka-auth
 server:
   port: ${SERVER_PORT:8080}
   shutdown: graceful
 spring.lifecycle.timeout-per-shutdown-phase: 20s
+
+spring:
+  application:
+    name: ureka-auth
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/ureka}
+    username: ${DB_USERNAME:postgres}
+    password: ${DB_PASSWORD:}
+    hikari:
+      # 기본값 30초면 DB 장애 때 요청이 그만큼 멈춘다. 빨리 503으로 끝낸다.
+      connection-timeout: 3000
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        default_schema: auth
+  flyway:
+    schemas: auth
+    create-schemas: true
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      # 기본값 60초면 Redis 장애 때 회원 요청이 그만큼 멈춘다. 빨리 503으로 끝낸다.
+      timeout: 2s
+      connect-timeout: 1s
+  mail:
+    host: ${MAIL_HOST:localhost}
+    port: ${MAIL_PORT:1025}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      "[mail.smtp.auth]": ${MAIL_SMTP_AUTH:true}
+      "[mail.smtp.starttls.enable]": ${MAIL_STARTTLS:true}
+      "[mail.smtp.starttls.required]": ${MAIL_STARTTLS:true}
+      "[mail.smtp.connectiontimeout]": 5000
+      "[mail.smtp.timeout]": 5000
+      "[mail.smtp.writetimeout]": 5000
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+
+springdoc:
+  # 운영에는 켜지 않는다. 로컬과 dev에서 API_DOCS_ENABLED=true로 켠다.
+  api-docs:
+    enabled: ${API_DOCS_ENABLED:false}
+  paths-to-match: /api/**
+  swagger-ui:
+    enabled: ${API_DOCS_ENABLED:false}
 management:
-  endpoints:
-    web:
-      exposure:
-        include: health,info
   endpoint:
     health:
       probes:
@@ -20,3 +67,32 @@ management:
           additional-path: server:/healthz
         readiness:
           additional-path: server:/readyz
+  health:
+    mail:
+      enabled: false
+  endpoints:
+    web:
+      exposure:
+        include: health
+
+ureka:
+  security:
+    jwt-public-key: ${JWT_PUBLIC_KEY:}
+    # 탈퇴할 때 chat, content의 /internal 호출에 싣는다. 비어 있으면 거부되어 탈퇴가 503으로 끝난다.
+    internal-token: ${INTERNAL_SERVICE_TOKEN:}
+    skip-paths:
+      - /api/auth/v1/logout
+      - /api/auth/v1/token/refresh
+      - /api/auth/v1/guest-tokens
+  auth:
+    jwt-private-key: ${JWT_PRIVATE_KEY:}
+    code-secret: ${EMAIL_CODE_SECRET:}
+    access-token-ttl: 15m
+    guest-token-ttl: 7d
+    refresh-idle-ttl: 7d
+    refresh-absolute-ttl: 30d
+    cookie-secure: ${COOKIE_SECURE:true}
+    mail-from: ${MAIL_FROM:no-reply@ureka.local}
+    chat-service-url: ${CHAT_SERVICE_URL:http://localhost:8082}
+    content-service-url: ${CONTENT_SERVICE_URL:http://localhost:8083}
+    internal-call-timeout: 3s
