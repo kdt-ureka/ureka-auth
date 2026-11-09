@@ -48,7 +48,7 @@ jobs:
     # 통합 테스트가 쓰는 테스트용 PostgreSQL(54329)과 Redis(63799). scripts/test-env.sh와 같은 포트다.
     services:
       postgres:
-        image: postgres:16
+        image: pgvector/pgvector:pg18
         env:
           POSTGRES_USER: postgres
           POSTGRES_HOST_AUTH_METHOD: trust
