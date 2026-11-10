@@ -49,8 +49,8 @@ class TokenVerifierTest {
         .claim(TokenClaims.FAMILY, family?.toString()).claim(TokenClaims.ACTOR, actor).claim(TokenClaims.ROLES, roles)
         .issueTime(issuedAt?.let(Date::from)).expirationTime(Date.from(expires)).build()
 
-    private fun guestClaims(actor: Any? = userId.toString()) =
-        claims(type = TokenClaims.GUEST, family = null, actor = actor, roles = null)
+    private fun guestClaims(actor: Any? = userId.toString(), family: UUID? = null) =
+        claims(type = TokenClaims.GUEST, family = family, actor = actor, roles = null)
 
     private fun sign(claims: JWTClaimsSet, pair: KeyPair = keys): String =
         SignedJWT(JWSHeader(JWSAlgorithm.RS256), claims).apply { sign(RSASSASigner(pair.private)) }.serialize()
@@ -77,6 +77,16 @@ class TokenVerifierTest {
         val actor = verifier.verify(sign(guestClaims()))
         assertEquals(userId, actor.actorId)
         assertTrue(actor.roles.isEmpty())
+    }
+
+    @Test
+    fun `비회원 토큰의 actor_id가 sub와 다르면 AUTH_UNAUTHORIZED다`() {
+        assertEquals(ErrorCode.AUTH_UNAUTHORIZED, code(sign(guestClaims(actor = UUID.randomUUID().toString()))))
+    }
+
+    @Test
+    fun `비회원 토큰에 계열이 있으면 AUTH_UNAUTHORIZED다`() {
+        assertEquals(ErrorCode.AUTH_UNAUTHORIZED, code(sign(guestClaims(family = familyId))))
     }
 
     @Test

@@ -80,7 +80,11 @@ class TokenVerifier(publicKeyPem: String, private val clock: Clock) {
                     id, actorId, ActorType.MEMBER, claims.getStringListClaim(TokenClaims.ROLES).toSet(),
                     UUID.fromString(claims.getStringClaim(TokenClaims.FAMILY)), expiresAt,
                 )
-                TokenClaims.GUEST -> Actor(id, actorId, ActorType.GUEST, emptySet(), null, expiresAt)
+                TokenClaims.GUEST -> {
+                    // 비회원은 sub와 actor_id가 같고 로그인 계열이 없다. chat과 같은 기준으로 거른다.
+                    if (actorId != id || claims.getClaim(TokenClaims.FAMILY) != null) throw invalid()
+                    Actor(id, actorId, ActorType.GUEST, emptySet(), null, expiresAt)
+                }
                 else -> throw invalid()
             }
         } catch (_: RuntimeException) {
