@@ -82,7 +82,8 @@ class TokenVerifier(publicKeyPem: String, private val clock: Clock) {
                 )
                 TokenClaims.GUEST -> {
                     // 비회원은 sub와 actor_id가 같고 로그인 계열이 없다. chat과 같은 기준으로 거른다.
-                    if (actorId != id || claims.getClaim(TokenClaims.FAMILY) != null) throw invalid()
+                    // 값이 아니라 클레임이 있는지를 본다. "fid": null도 거절한다.
+                    if (actorId != id || claims.claims.containsKey(TokenClaims.FAMILY)) throw invalid()
                     Actor(id, actorId, ActorType.GUEST, emptySet(), null, expiresAt)
                 }
                 else -> throw invalid()

@@ -2,9 +2,12 @@ package com.ureka.common
 
 import com.nimbusds.jose.JWSAlgorithm
 import com.nimbusds.jose.JWSHeader
+import com.nimbusds.jose.JWSObject
+import com.nimbusds.jose.Payload
 import com.nimbusds.jose.crypto.MACSigner
 import com.nimbusds.jose.crypto.RSASSASigner
 import com.nimbusds.jose.util.Base64URL
+import com.nimbusds.jose.util.JSONObjectUtils
 import com.nimbusds.jwt.JWTClaimsSet
 import com.nimbusds.jwt.SignedJWT
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -87,6 +90,16 @@ class TokenVerifierTest {
     @Test
     fun `비회원 토큰에 계열이 있으면 AUTH_UNAUTHORIZED다`() {
         assertEquals(ErrorCode.AUTH_UNAUTHORIZED, code(sign(guestClaims(family = familyId))))
+    }
+
+    @Test
+    fun `비회원 토큰의 계열이 null이어도 AUTH_UNAUTHORIZED다`() {
+        // 빌더는 null 클레임을 직렬화하지 않으므로 페이로드를 직접 만든다.
+        val payload = guestClaims().toJSONObject() + (TokenClaims.FAMILY to null)
+        val token = JWSObject(JWSHeader(JWSAlgorithm.RS256), Payload(JSONObjectUtils.toJSONString(payload)))
+            .apply { sign(RSASSASigner(keys.private)) }.serialize()
+        assertTrue(""""fid":null""" in String(Base64.getUrlDecoder().decode(token.split(".")[1])))
+        assertEquals(ErrorCode.AUTH_UNAUTHORIZED, code(token))
     }
 
     @Test
