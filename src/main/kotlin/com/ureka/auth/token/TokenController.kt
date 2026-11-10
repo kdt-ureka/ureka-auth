@@ -4,10 +4,8 @@ import com.ureka.common.ApiException
 import com.ureka.common.ApiResponse
 import com.ureka.common.ErrorCode
 import com.ureka.common.ErrorResponse
-import com.ureka.common.Secrets
 import com.ureka.common.TokenVerifier
 import com.ureka.common.bearerToken
-import com.ureka.auth.config.AuthProperties
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
@@ -17,7 +15,6 @@ import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestHeader
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
-import java.time.Clock
 import java.time.Instant
 
 data class TokenResponse(val accessToken: String, val expiresAt: Instant) {
@@ -30,9 +27,6 @@ class TokenController(
     private val tokens: TokenService,
     private val cookie: RefreshCookie,
     private val verifier: TokenVerifier,
-    private val jwt: JwtService,
-    private val properties: AuthProperties,
-    private val clock: Clock,
 ) {
     @PostMapping("/guest-tokens")
     fun guest(@RequestHeader(HttpHeaders.AUTHORIZATION, required = false) authorization: String?): ResponseEntity<ApiResponse<TokenResponse>> {
@@ -42,8 +36,7 @@ class TokenController(
             if (actor.isMember) throw ApiException(ErrorCode.AUTH_UNAUTHORIZED)
             return ResponseEntity.ok(ApiResponse(TokenResponse(existing, actor.expiresAt)))
         }
-        val expiresAt = clock.instant().plus(properties.guestTokenTtl)
-        val token = jwt.issueGuest(Secrets.uuidV7(), expiresAt)
+        val (token, expiresAt) = tokens.issueGuest()
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse(TokenResponse(token, expiresAt)))
     }
 

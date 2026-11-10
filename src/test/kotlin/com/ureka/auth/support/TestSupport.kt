@@ -138,7 +138,7 @@ abstract class IntegrationTest {
 
     @BeforeEach
     fun resetState() {
-        jdbc.execute("TRUNCATE auth.accounts, auth.email_verifications, auth.user_consents, auth.user_roles, auth.term_versions CASCADE")
+        jdbc.execute("TRUNCATE auth.accounts, auth.actors, auth.email_verifications, auth.user_consents, auth.user_roles, auth.term_versions CASCADE")
         jdbc.update(
             "INSERT INTO auth.term_versions (term_version_id, term_code, version, title, body, required, effective_at) VALUES " +
                 "('$SERVICE_TERM', 'service', '1', '서비스 이용약관', '본문', true, '2026-01-01T00:00:00Z'), " +

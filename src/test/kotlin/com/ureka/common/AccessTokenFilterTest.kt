@@ -44,6 +44,7 @@ class AccessTokenFilterTest {
     private fun token(): String {
         val claims = JWTClaimsSet.Builder().issuer(TokenClaims.ISSUER).subject(UUID.randomUUID().toString())
             .claim(TokenClaims.TYPE, TokenClaims.ACCESS).claim(TokenClaims.FAMILY, family.toString())
+            .claim(TokenClaims.ACTOR, UUID.randomUUID().toString()).claim(TokenClaims.ROLES, listOf("USER")).issueTime(Date.from(now))
             .expirationTime(Date.from(now.plusSeconds(60))).build()
         return SignedJWT(JWSHeader(JWSAlgorithm.RS256), claims).apply { sign(RSASSASigner(keys.private)) }.serialize()
     }

@@ -45,18 +45,23 @@ class JwtService(
         requireMatchingKeys(properties.jwtPrivateKey, security.jwtPublicKey)
     }
 
-    fun issue(userId: UUID, familyId: UUID): Pair<String, Instant> {
+    fun issue(userId: UUID, actorId: UUID, roles: List<String>, familyId: UUID): Pair<String, Instant> {
         val expiresAt = clock.instant().plus(properties.accessTokenTtl)
-        return sign(userId, expiresAt) { it.claim(TokenClaims.FAMILY, familyId.toString()).claim(TokenClaims.TYPE, TokenClaims.ACCESS) } to expiresAt
+        val token = sign(userId, actorId, expiresAt) {
+            it.claim(TokenClaims.TYPE, TokenClaims.ACCESS).claim(TokenClaims.FAMILY, familyId.toString()).claim(TokenClaims.ROLES, roles)
+        }
+        return token to expiresAt
     }
 
+    /** 비회원은 sub와 actor_id가 같은 값이다. */
     fun issueGuest(actorId: UUID, expiresAt: Instant): String =
-        sign(actorId, expiresAt) { it.claim(TokenClaims.TYPE, TokenClaims.GUEST) }
+        sign(actorId, actorId, expiresAt) { it.claim(TokenClaims.TYPE, TokenClaims.GUEST) }
 
-    private fun sign(subject: UUID, expiresAt: Instant, claims: (JWTClaimsSet.Builder) -> JWTClaimsSet.Builder): String {
+    private fun sign(subject: UUID, actorId: UUID, expiresAt: Instant, claims: (JWTClaimsSet.Builder) -> JWTClaimsSet.Builder): String {
         val builder = JWTClaimsSet.Builder()
             .issuer(TokenClaims.ISSUER)
             .subject(subject.toString())
+            .claim(TokenClaims.ACTOR, actorId.toString())
             .issueTime(Date.from(clock.instant()))
             .expirationTime(Date.from(expiresAt))
         val jwt = SignedJWT(JWSHeader(JWSAlgorithm.RS256), claims(builder).build())

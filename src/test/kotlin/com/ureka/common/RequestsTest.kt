@@ -76,7 +76,7 @@ class RequestsTest {
     fun `비회원은 member에서 AUTH_UNAUTHORIZED다`() {
         val id = UUID.randomUUID()
         val at = Instant.parse("2026-11-04T00:00:00Z")
-        assertEquals(id, Requests.member(Actor(id, ActorType.MEMBER, UUID.randomUUID(), at)))
-        assertEquals(ErrorCode.AUTH_UNAUTHORIZED, assertThrows(ApiException::class.java) { Requests.member(Actor(id, ActorType.GUEST, null, at)) }.code)
+        assertEquals(id, Requests.member(Actor(id, UUID.randomUUID(), ActorType.MEMBER, setOf("USER"), UUID.randomUUID(), at)))
+        assertEquals(ErrorCode.AUTH_UNAUTHORIZED, assertThrows(ApiException::class.java) { Requests.member(Actor(id, id, ActorType.GUEST, emptySet(), null, at)) }.code)
     }
 }

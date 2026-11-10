@@ -5,9 +5,10 @@ import com.ureka.common.TokenRevocationChecker
 import com.ureka.common.TokenVerifier
 import com.ureka.common.ErrorCode
 import com.ureka.common.Secrets
-import com.ureka.auth.account.AccountRepository
 import com.ureka.auth.config.AuthProperties
+import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.stereotype.Service
+import java.sql.Timestamp
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -18,31 +19,48 @@ data class IssuedTokens(val accessToken: String, val expiresAt: Instant, val ref
     override fun toString() = "IssuedTokens(expiresAt=$expiresAt, refreshExpiresAt=$refreshExpiresAt, accessToken=***, refreshToken=***)"
 }
 
+/** 액세스 토큰에 싣는 회원 정보. 역할이 바뀌면 다음 발급부터 반영된다. */
+private data class Member(val actorId: UUID, val roles: List<String>)
+
 @Service
 class TokenService(
     private val jwt: JwtService,
     private val store: RefreshTokenStore,
     private val revocation: TokenRevocationChecker,
     private val verifier: TokenVerifier,
-    private val accounts: AccountRepository,
+    private val jdbc: JdbcTemplate,
     private val properties: AuthProperties,
     private val clock: Clock,
 ) {
     fun login(userId: UUID): IssuedTokens {
+        val member = member(userId) ?: error("회원 actor가 없다")
         val familyId = Secrets.uuidV7()
         val absolute = clock.instant().plus(properties.refreshAbsoluteTtl)
         // 절대 만료 직전에 받은 액세스 토큰도 끝까지 쓸 수 있게 계열 키를 그만큼 더 남긴다.
         store.createFamily(userId, familyId, absolute.plus(properties.accessTokenTtl))
-        return issue(userId, familyId, absolute)
+        return issue(userId, member, familyId, absolute)
+    }
+
+    /** actor 행을 남기지 못하면 토큰도 주지 않는다. 받는 쪽이 모르는 actor로 데이터를 쌓지 않게 한다. */
+    fun issueGuest(): Pair<String, Instant> {
+        val actorId = Secrets.uuidV7()
+        val now = clock.instant()
+        val expiresAt = now.plus(properties.guestTokenTtl)
+        val token = jwt.issueGuest(actorId, expiresAt)
+        jdbc.update(
+            "insert into auth.actors (actor_id, kind, guest_token_hash, created_at, expires_at) values (?, 'GUEST', ?, ?, ?)",
+            actorId, Secrets.sha256(token), Timestamp.from(now), Timestamp.from(expiresAt),
+        )
+        return token to expiresAt
     }
 
     fun refresh(token: String): IssuedTokens {
         // 소비 전에 확인해야 DB 장애가 토큰을 태워 로그아웃으로 이어지지 않는다.
-        store.find(token)?.let(::requireAccount)
+        val member = store.find(token)?.let(::requireMember)
         return when (val taken = store.take(token)) {
             is TakeResult.Consumed -> {
                 requireActive(taken.stored.familyId)
-                issue(taken.stored.userId, taken.stored.familyId, taken.stored.absoluteExpiresAt)
+                issue(taken.stored.userId, member ?: requireMember(taken.stored), taken.stored.familyId, taken.stored.absoluteExpiresAt)
             }
             is TakeResult.Expired -> {
                 requireActive(taken.stored.familyId)
@@ -67,10 +85,16 @@ class TokenService(
 
     fun revokeAll(userId: UUID) = store.revokeAll(userId)
 
-    private fun requireAccount(stored: StoredRefresh) {
-        if (accounts.existsById(stored.userId)) return
+    /** 계정을 지우면 actor도 함께 지워진다(FK CASCADE). actor가 없으면 탈퇴한 계정이다. */
+    private fun requireMember(stored: StoredRefresh): Member {
+        member(stored.userId)?.let { return it }
         store.revokeFamily(stored.familyId)
         throw ApiException(ErrorCode.AUTH_REFRESH_TOKEN_INVALID)
+    }
+
+    private fun member(userId: UUID): Member? {
+        val actorId = jdbc.queryForList("select actor_id from auth.actors where user_id = ?", UUID::class.java, userId).firstOrNull() ?: return null
+        return Member(actorId, jdbc.queryForList("select role from auth.user_roles where user_id = ? order by role", String::class.java, userId))
     }
 
     private fun requireActive(familyId: UUID) {
@@ -85,11 +109,11 @@ class TokenService(
         return ApiException(ErrorCode.AUTH_REFRESH_TOKEN_INVALID)
     }
 
-    private fun issue(userId: UUID, familyId: UUID, absolute: Instant): IssuedTokens {
+    private fun issue(userId: UUID, member: Member, familyId: UUID, absolute: Instant): IssuedTokens {
         val refreshExpiresAt = minOf(clock.instant().plus(properties.refreshIdleTtl), absolute)
         val refreshToken = Secrets.randomToken()
         store.save(refreshToken, StoredRefresh(familyId, userId, refreshExpiresAt, absolute))
-        val (accessToken, accessExpiresAt) = jwt.issue(userId, familyId)
+        val (accessToken, accessExpiresAt) = jwt.issue(userId, member.actorId, member.roles, familyId)
         return IssuedTokens(accessToken, accessExpiresAt, refreshToken, refreshExpiresAt)
     }
 
