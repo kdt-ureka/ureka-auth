@@ -29,6 +29,7 @@ class TokenVerifierTest {
     private val keys = rsa()
     private val verifier = TokenVerifier(pem(keys), clock)
     private val userId = UUID.randomUUID()
+    private val actorId = UUID.randomUUID()
     private val familyId = UUID.randomUUID()
 
     private fun rsa(): KeyPair = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
@@ -41,8 +42,15 @@ class TokenVerifierTest {
         type: Any? = TokenClaims.ACCESS,
         family: UUID? = familyId,
         expires: Instant = now.plus(Duration.ofMinutes(15)),
+        actor: Any? = actorId.toString(),
+        roles: Any? = listOf("USER"),
+        issuedAt: Instant? = now,
     ) = JWTClaimsSet.Builder().issuer(issuer).subject(userId.toString()).claim(TokenClaims.TYPE, type)
-        .claim(TokenClaims.FAMILY, family?.toString()).expirationTime(Date.from(expires)).build()
+        .claim(TokenClaims.FAMILY, family?.toString()).claim(TokenClaims.ACTOR, actor).claim(TokenClaims.ROLES, roles)
+        .issueTime(issuedAt?.let(Date::from)).expirationTime(Date.from(expires)).build()
+
+    private fun guestClaims(actor: Any? = userId.toString()) =
+        claims(type = TokenClaims.GUEST, family = null, actor = actor, roles = null)
 
     private fun sign(claims: JWTClaimsSet, pair: KeyPair = keys): String =
         SignedJWT(JWSHeader(JWSAlgorithm.RS256), claims).apply { sign(RSASSASigner(pair.private)) }.serialize()
@@ -58,8 +66,42 @@ class TokenVerifierTest {
     }
 
     @Test
+    fun `회원 토큰은 actor_id와 roles를 돌려준다`() {
+        val actor = verifier.verify(sign(claims(roles = listOf("USER", "ADMIN"))))
+        assertEquals(actorId, actor.actorId)
+        assertEquals(setOf("USER", "ADMIN"), actor.roles)
+    }
+
+    @Test
+    fun `비회원 토큰은 actor_id를 돌려주고 roles는 비어 있다`() {
+        val actor = verifier.verify(sign(guestClaims()))
+        assertEquals(userId, actor.actorId)
+        assertTrue(actor.roles.isEmpty())
+    }
+
+    @Test
+    fun `actor_id가 없거나 UUID가 아니면 AUTH_UNAUTHORIZED다`() {
+        assertEquals(ErrorCode.AUTH_UNAUTHORIZED, code(sign(claims(actor = null))))
+        assertEquals(ErrorCode.AUTH_UNAUTHORIZED, code(sign(claims(actor = "not-a-uuid"))))
+        assertEquals(ErrorCode.AUTH_UNAUTHORIZED, code(sign(claims(actor = 1))))
+        assertEquals(ErrorCode.AUTH_UNAUTHORIZED, code(sign(guestClaims(actor = null))))
+    }
+
+    @Test
+    fun `회원 토큰에 roles가 없거나 문자열 배열이 아니면 AUTH_UNAUTHORIZED다`() {
+        assertEquals(ErrorCode.AUTH_UNAUTHORIZED, code(sign(claims(roles = null))))
+        assertEquals(ErrorCode.AUTH_UNAUTHORIZED, code(sign(claims(roles = "ADMIN"))))
+        assertEquals(ErrorCode.AUTH_UNAUTHORIZED, code(sign(claims(roles = listOf(1)))))
+    }
+
+    @Test
+    fun `발급 시각이 없으면 AUTH_UNAUTHORIZED다`() {
+        assertEquals(ErrorCode.AUTH_UNAUTHORIZED, code(sign(claims(issuedAt = null))))
+    }
+
+    @Test
     fun `비회원 토큰은 계열 없이 GUEST다`() {
-        val actor = verifier.verify(sign(claims(type = TokenClaims.GUEST, family = null)))
+        val actor = verifier.verify(sign(guestClaims()))
         assertEquals(ActorType.GUEST, actor.type)
         assertFalse(actor.isMember)
         assertNull(actor.familyId)

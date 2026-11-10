@@ -17,14 +17,26 @@ import java.util.UUID
 
 enum class ActorType { MEMBER, GUEST }
 
-/** 인증된 이용 주체. 회원은 userId, 비회원은 guest 토큰의 actor ID가 id다. */
-data class Actor(val id: UUID, val type: ActorType, val familyId: UUID?, val expiresAt: Instant) {
+/**
+ * 인증된 이용 주체. id는 토큰의 sub로, 회원은 userId이고 비회원은 actorId와 같은 값이다.
+ * actorId는 회원·비회원 공통 소유자 ID다. roles는 회원만 있고 비회원은 비어 있다.
+ */
+data class Actor(
+    val id: UUID,
+    val actorId: UUID,
+    val type: ActorType,
+    val roles: Set<String>,
+    val familyId: UUID?,
+    val expiresAt: Instant,
+) {
     val isMember: Boolean get() = type == ActorType.MEMBER
 }
 
 object TokenClaims {
     const val ISSUER = "ureka-auth"
+    const val ACTOR = "actor_id"
     const val FAMILY = "fid"
+    const val ROLES = "roles"
     const val TYPE = "typ"
     const val ACCESS = "access"
     const val GUEST = "guest"
@@ -58,11 +70,17 @@ class TokenVerifier(publicKeyPem: String, private val clock: Clock) {
         }
         if (claims.issuer != TokenClaims.ISSUER) throw invalid()
         return try {
+            // 필수 클레임이 없으면 예외가 나고 아래 catch에서 401이 된다.
             val id = UUID.fromString(claims.subject)
+            val actorId = UUID.fromString(claims.getStringClaim(TokenClaims.ACTOR))
             val expiresAt = claims.expirationTime.toInstant()
+            requireNotNull(claims.issueTime)
             when (claims.getStringClaim(TokenClaims.TYPE)) {
-                TokenClaims.ACCESS -> Actor(id, ActorType.MEMBER, UUID.fromString(claims.getStringClaim(TokenClaims.FAMILY)), expiresAt)
-                TokenClaims.GUEST -> Actor(id, ActorType.GUEST, null, expiresAt)
+                TokenClaims.ACCESS -> Actor(
+                    id, actorId, ActorType.MEMBER, claims.getStringListClaim(TokenClaims.ROLES).toSet(),
+                    UUID.fromString(claims.getStringClaim(TokenClaims.FAMILY)), expiresAt,
+                )
+                TokenClaims.GUEST -> Actor(id, actorId, ActorType.GUEST, emptySet(), null, expiresAt)
                 else -> throw invalid()
             }
         } catch (_: RuntimeException) {

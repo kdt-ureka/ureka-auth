@@ -39,13 +39,13 @@ class RedisDownApiTest : IntegrationTest() {
 
     @Test
     fun `회원 토큰의 폐기 여부를 모르면 401이 아니라 503이다`() {
-        val (token, _) = jwt.issue(UUID.randomUUID(), UUID.randomUUID())
+        val (token, _) = jwt.issue(UUID.randomUUID(), UUID.randomUUID(), listOf("USER"), UUID.randomUUID())
         assertUnavailable(call("GET", "/users/me", bearer = token))
     }
 
     @Test
     fun `Redis가 죽으면 탈퇴는 인증 단계에서 503이고 다른 서비스 데이터를 지우지 않는다`() {
-        val (token, _) = jwt.issue(UUID.randomUUID(), UUID.randomUUID())
+        val (token, _) = jwt.issue(UUID.randomUUID(), UUID.randomUUID(), listOf("USER"), UUID.randomUUID())
         assertUnavailable(call("DELETE", "/users/me", bearer = token))
         Upstreams.chat.verify(0, anyRequestedFor(urlPathMatching(".*")))
         Upstreams.content.verify(0, anyRequestedFor(urlPathMatching(".*")))
@@ -57,6 +57,7 @@ class RedisDownApiTest : IntegrationTest() {
             "insert into auth.accounts (user_id, username, email, password_hash, nickname, email_verified_at) values (gen_random_uuid(), 'auser', 'a@example.com', ?, '규진', now())",
             encoder.encode(PASSWORD),
         )
+        jdbc.update("insert into auth.actors (actor_id, kind, user_id) select gen_random_uuid(), 'MEMBER', user_id from auth.accounts")
         assertUnavailable(call("POST", "/login", """{"loginId":"a@example.com","password":"$PASSWORD"}"""))
         assertUnavailable(call("POST", "/token/refresh", cookie = "refreshToken=abc"))
         assertUnavailable(call("POST", "/logout", cookie = "refreshToken=abc"))

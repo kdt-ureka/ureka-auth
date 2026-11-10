@@ -10,7 +10,11 @@ import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import com.fasterxml.jackson.databind.JsonNode
+import com.ureka.common.Secrets
 import java.time.Duration
+import java.util.Base64
+import java.util.UUID
 
 class TokenApiTest : IntegrationTest() {
     @BeforeEach
@@ -26,6 +30,59 @@ class TokenApiTest : IntegrationTest() {
     private fun refresh(cookie: String) = call("POST", "/token/refresh", cookie = cookie)
 
     private fun me(token: String) = call("GET", "/users/me", bearer = token)
+
+    private fun claims(token: String): JsonNode = json.readTree(Base64.getUrlDecoder().decode(token.split(".")[1]))
+
+    private fun memberActorId(): String =
+        jdbc.queryForObject("select actor_id::text from auth.actors where kind = 'MEMBER'", String::class.java)!!
+
+    @Test
+    fun `로그인 토큰에는 계약대로 actor_id와 roles가 들어 있다`() {
+        val claims = claims(access(login()))
+        assertEquals(setOf("iss", "sub", "actor_id", "typ", "fid", "roles", "iat", "exp"), claims.fieldNames().asSequence().toSet())
+        assertEquals(memberActorId(), claims.path("actor_id").asText())
+        assertNotEquals(claims.path("sub").asText(), claims.path("actor_id").asText())
+        assertEquals(listOf("USER"), claims.path("roles").map { it.asText() })
+        assertEquals(900, claims.path("exp").asLong() - claims.path("iat").asLong())
+    }
+
+    @Test
+    fun `회원가입 응답의 토큰에도 같은 actor_id가 들어 있다`() {
+        jdbc.execute("TRUNCATE auth.accounts CASCADE")
+        val signup = call("POST", "/users", signupBody(proofFor("a@example.com")))
+        assertEquals(201, signup.status)
+        assertEquals(memberActorId(), claims(access(signup)).path("actor_id").asText())
+    }
+
+    @Test
+    fun `갱신한 토큰은 같은 actor_id를 쓰고 바뀐 역할을 반영한다`() {
+        val session = login()
+        jdbc.update("insert into auth.user_roles (user_id, role) select user_id, 'ADMIN' from auth.accounts")
+        val claims = claims(access(refresh(refreshCookie(session))))
+        assertEquals(memberActorId(), claims.path("actor_id").asText())
+        assertEquals(setOf("USER", "ADMIN"), claims.path("roles").map { it.asText() }.toSet())
+    }
+
+    @Test
+    fun `비회원 토큰은 actor_id가 sub와 같고 auth actors에 GUEST 행을 남긴다`() {
+        val r = call("POST", "/guest-tokens")
+        assertEquals(201, r.status)
+        val token = access(r)
+        val claims = claims(token)
+        assertEquals(setOf("iss", "sub", "actor_id", "typ", "iat", "exp"), claims.fieldNames().asSequence().toSet())
+        assertEquals(claims.path("sub").asText(), claims.path("actor_id").asText())
+        val row = jdbc.queryForMap("select kind, guest_token_hash, extract(epoch from expires_at)::bigint as exp from auth.actors where actor_id = ?", UUID.fromString(claims.path("actor_id").asText()))
+        assertEquals("GUEST", row["kind"])
+        assertEquals(Secrets.sha256(token), row["guest_token_hash"])
+        assertEquals(claims.path("exp").asLong(), row["exp"])
+    }
+
+    @Test
+    fun `유효한 비회원 토큰을 다시 보내면 actor를 새로 만들지 않는다`() {
+        val token = access(call("POST", "/guest-tokens"))
+        assertEquals(token, access(call("POST", "/guest-tokens", bearer = token)))
+        assertEquals(1, jdbc.queryForObject("select count(*) from auth.actors where kind = 'GUEST'", Int::class.java))
+    }
 
     @Test
     fun `이메일과 비밀번호로 로그인하면 200과 사용자, 토큰, 쿠키를 돌려준다`() {

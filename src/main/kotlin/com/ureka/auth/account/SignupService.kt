@@ -17,6 +17,7 @@ import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.stereotype.Service
 import org.springframework.transaction.support.TransactionTemplate
+import java.sql.Timestamp
 import java.time.Clock
 import java.util.UUID
 
@@ -103,6 +104,8 @@ class SignupService(
             Account(Secrets.uuidV7(), username, email, passwordHash, nickname, verification.verifiedAt!!, now, now),
         )
         jdbc.update("insert into auth.user_roles (user_id, role) values (?, 'USER')", account.id)
+        // 회원의 actor_id는 user_id와 다른 값이다(ERD v1.1). 토큰 발급이 이 행을 읽는다.
+        jdbc.update("insert into auth.actors (actor_id, kind, user_id, created_at) values (?, 'MEMBER', ?, ?)", Secrets.uuidV7(), account.id, Timestamp.from(now))
         consents.forEach {
             jdbc.update(
                 "insert into auth.user_consents (consent_id, user_id, term_version_id, agreed) values (?, ?, ?, ?)",
