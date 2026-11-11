@@ -64,6 +64,20 @@ class RedisDownApiTest : IntegrationTest() {
     }
 
     @Test
+    fun `비밀번호 재설정 중 Redis가 죽으면 503이고 비밀번호와 증명 소비를 되돌린다`() {
+        val hash = encoder.encode(PASSWORD)
+        jdbc.update(
+            "insert into auth.accounts (user_id, username, email, password_hash, nickname, email_verified_at, status) values (gen_random_uuid(), 'auser', 'a@example.com', ?, '규진', now(), 'ACTIVE')",
+            hash,
+        )
+        val proof = proofFor("a@example.com")
+        assertUnavailable(call("POST", "/password-resets", """{"email":"a@example.com","emailVerificationToken":"$proof","newPassword":"newpass9876"}"""))
+        assertEquals(hash, jdbc.queryForObject("select password_hash from auth.accounts", String::class.java))
+        assertEquals(1, count("select auth_version from auth.accounts"))
+        assertEquals(0, count("select count(*) from auth.email_verifications where consumed_at is not null"))
+    }
+
+    @Test
     fun `Redis가 필요 없는 공개 API와 비회원은 계속 동작한다`() {
         assertEquals(200, call("GET", "/terms").status)
         val guest = call("POST", "/guest-tokens")
