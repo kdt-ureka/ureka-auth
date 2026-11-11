@@ -3,165 +3,289 @@ package com.ureka.auth
 import com.github.tomakehurst.wiremock.WireMockServer
 import com.github.tomakehurst.wiremock.client.WireMock.aResponse
 import com.github.tomakehurst.wiremock.client.WireMock.anyRequestedFor
-import com.github.tomakehurst.wiremock.client.WireMock.delete
-import com.github.tomakehurst.wiremock.client.WireMock.deleteRequestedFor
 import com.github.tomakehurst.wiremock.client.WireMock.equalTo
+import com.github.tomakehurst.wiremock.client.WireMock.equalToJson
+import com.github.tomakehurst.wiremock.client.WireMock.matching
+import com.github.tomakehurst.wiremock.client.WireMock.put
+import com.github.tomakehurst.wiremock.client.WireMock.putRequestedFor
 import com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo
 import com.github.tomakehurst.wiremock.client.WireMock.urlPathMatching
 import com.github.tomakehurst.wiremock.http.Fault
-import com.github.tomakehurst.wiremock.stubbing.Scenario
 import com.ureka.auth.support.ApiResult
 import com.ureka.auth.support.IntegrationTest
+import com.ureka.auth.support.PASSWORD
 import com.ureka.auth.support.Upstreams
 import com.ureka.auth.support.refreshCookie
 import com.ureka.auth.support.signupBody
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.time.Duration
-import java.util.concurrent.CopyOnWriteArrayList
 
+/**
+ * 탈퇴는 접수(202)와 정리(작업자)로 나뉜다. 테스트는 작업자를 직접 돌려 순서를 정한다(worker-enabled=false).
+ */
 class WithdrawalApiTest : IntegrationTest() {
     private val joined: ApiResult by lazy { call("POST", "/users", signupBody(proofFor("a@example.com"))) }
     private val token by lazy { joined.body.path("data").path("accessToken").asText() }
     private val userId by lazy { joined.body.path("data").path("user").path("userId").asText() }
+    private val login = """{"loginId":"a@example.com","password":"$PASSWORD"}"""
 
-    private fun withdraw(requestId: String? = null) = call("DELETE", "/users/me", bearer = token, requestId = requestId)
+    private fun withdraw() = call("DELETE", "/users/me", bearer = token)
 
-    private fun accounts() = jdbc.queryForObject("select count(*) from auth.accounts", Int::class.java)
+    private fun count(sql: String) = jdbc.queryForObject(sql, Int::class.java)!!
+    private fun accounts() = count("select count(*) from auth.accounts")
+    private fun requestId(): String = jdbc.queryForObject("select request_id::text from auth.withdrawal_requests", String::class.java)!!
+    private fun actorId(): String = jdbc.queryForObject("select actor_id::text from auth.actors where user_id = ?::uuid", String::class.java, userId)!!
+    private fun target(service: String) =
+        jdbc.queryForMap("select status, attempt_count, next_attempt_at, lease_until, last_error_code from auth.withdrawal_targets where target_service = ?", service)
 
     private fun failing(server: WireMockServer, status: Int) {
-        server.stubFor(delete(urlPathMatching("/internal/v1/actors/.*")).willReturn(aResponse().withStatus(status)))
+        server.stubFor(put(urlPathMatching(Upstreams.CLEANUP_PATH)).willReturn(aResponse().withStatus(status)))
     }
 
-    /** 첫 삭제는 성공하고 두 번째 삭제만 주어진 응답을 받는다. */
-    private fun failingOnRetry(server: WireMockServer, response: com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder) {
-        val path = urlPathMatching("/internal/v1/actors/.*")
-        server.stubFor(delete(path).inScenario("retry").whenScenarioStateIs(Scenario.STARTED).willReturn(aResponse().withStatus(204)).willSetStateTo("deleted"))
-        server.stubFor(delete(path).inScenario("retry").whenScenarioStateIs("deleted").willReturn(response))
-    }
+    private fun cleanupsTo(server: WireMockServer) = server.findAll(putRequestedFor(urlPathMatching(Upstreams.CLEANUP_PATH))).size
 
-    private fun assertKept(r: ApiResult) {
-        assertEquals(503, r.status)
-        assertEquals("COMMON_SERVICE_UNAVAILABLE", r.errorCode())
-        assertEquals(1, accounts())
-        assertEquals(2, jdbc.queryForObject("select count(*) from auth.user_consents", Int::class.java))
-        assertTrue(r.cookies().isEmpty(), r.cookies().toString())
-        assertEquals(200, call("GET", "/users/me", bearer = token).status)
-        assertEquals(200, call("POST", "/token/refresh", cookie = refreshCookie(joined)).status)
+    @Test
+    fun `탈퇴를 접수하면 202이고 계정을 지우지 않고 잠근다`() {
+        assertEquals(201, joined.status)
+        val r = withdraw()
+        assertEquals(202, r.status)
+        assertEquals("PROCESSING", r.body.path("data").path("withdrawal").path("status").asText())
+        assertTrue(r.cookies().any { it.startsWith("refreshToken=;") && "Max-Age=0" in it }, r.cookies().toString())
+        assertEquals("WITHDRAWING", jdbc.queryForObject("select status from auth.accounts", String::class.java))
+        assertEquals(2L, jdbc.queryForObject("select auth_version from auth.accounts", Long::class.java))
+        assertEquals("PROCESSING", jdbc.queryForObject("select status from auth.withdrawal_requests where user_id = ?::uuid", String::class.java, userId))
+        // 접수만으로는 다른 서비스를 부르지 않는다. 토큰 차단만 접수 안에서 끝낸다.
+        assertEquals("COMPLETED", target("AUTH_REDIS")["status"])
+        assertEquals("PENDING", target("CHAT")["status"])
+        assertEquals("PENDING", target("CONTENT")["status"])
+        assertEquals(0, cleanupsTo(Upstreams.chat))
     }
 
     @Test
-    fun `탈퇴하면 채팅과 콘텐츠의 사용자 데이터를 지우라고 내부 토큰과 요청 ID를 실어 호출한다`() {
-        val r = withdraw("req_withdraw-1")
-        assertEquals(204, r.status)
-        assertEquals(0, accounts())
+    fun `ops 주소가 비어 있으면 ops는 정리 대상이 아니다`() {
+        withdraw()
+        assertEquals(0, count("select count(*) from auth.withdrawal_targets where target_service = 'OPS'"))
+        assertEquals(3, count("select count(*) from auth.withdrawal_targets"))
+    }
+
+    @Test
+    fun `접수 뒤에는 로그인, 재발급, 내 정보 조회, 같은 값 재가입이 모두 막힌다`() {
+        assertEquals(201, joined.status)
+        val second = call("POST", "/login", login)
+        assertEquals(202, withdraw().status)
+        assertEquals("AUTH_INVALID_CREDENTIALS", call("POST", "/login", login).errorCode())
+        assertEquals(401, call("POST", "/token/refresh", cookie = refreshCookie(joined)).status)
+        assertEquals(401, call("POST", "/token/refresh", cookie = refreshCookie(second)).status)
+        assertEquals(401, call("GET", "/users/me", bearer = token).status)
+        assertEquals(401, call("GET", "/users/me", bearer = second.body.path("data").path("accessToken").asText()).status)
+        assertEquals(0, redis.keys("auth:family:*").size)
+        // 삭제가 끝나기 전에는 같은 이메일·아이디로 다시 가입할 수 없다(MYPAGE-007).
+        clock.advance(Duration.ofMinutes(2))
+        assertEquals("AUTH_DUPLICATED_VALUE", call("POST", "/users", signupBody(proofFor("a@example.com"))).errorCode())
+        // 이미 접수된 탈퇴를 같은 토큰으로 다시 요청하면 토큰이 끊겨 401이고 장부는 하나다.
+        assertEquals(401, withdraw().status)
+        assertEquals(1, count("select count(*) from auth.withdrawal_requests"))
+    }
+
+    @Test
+    fun `작업자가 채팅과 콘텐츠에 같은 정리 요청을 보내고 모두 끝나면 계정과 장부를 지운다`() {
+        assertEquals(201, joined.status)
+        withdraw()
+        val requestId = requestId()
+        val actorId = actorId()
+        worker.runOnce()
         for (server in listOf(Upstreams.chat, Upstreams.content)) {
             server.verify(
-                2,
-                deleteRequestedFor(urlPathEqualTo("/internal/v1/actors/$userId"))
+                1,
+                putRequestedFor(urlPathEqualTo("/internal/v1/subject-cleanups/$requestId"))
                     .withHeader("X-Internal-Token", equalTo("test-internal-token"))
-                    .withHeader("X-Request-Id", equalTo("req_withdraw-1")),
+                    .withHeader("X-Request-Id", matching("req_.+"))
+                    .withHeader("Content-Type", matching("application/json.*"))
+                    .withRequestBody(equalToJson("""{"subjectKind":"MEMBER","subjectId":"$userId","actorId":"$actorId"}""")),
             )
         }
-    }
-
-    @Test
-    fun `로컬 삭제와 토큰 폐기가 끝난 뒤 같은 삭제를 한 번 더 보낸다`() {
-        assertEquals(201, joined.status)
-        val seen = CopyOnWriteArrayList<Pair<Int?, Int>>()
-        Upstreams.onRequest = { seen.add(accounts() to redis.keys("auth:family:*").size) }
-        assertEquals(204, withdraw().status)
-        // 채팅, 콘텐츠 순서의 호출이 두 차례다. 앞 두 번은 지우기 전, 뒤 두 번은 커밋과 폐기 뒤다.
-        assertEquals(listOf(1 to 1, 1 to 1, 0 to 0, 0 to 0), seen.toList())
-    }
-
-    @Test
-    fun `두 번째 삭제가 오류를 받아도 204이고 남은 서비스까지 보낸다`() {
-        assertEquals(201, joined.status)
-        failingOnRetry(Upstreams.chat, aResponse().withStatus(500))
-        assertEquals(204, withdraw().status)
+        Upstreams.ops.verify(0, anyRequestedFor(urlPathMatching(".*")))
         assertEquals(0, accounts())
-        Upstreams.content.verify(2, deleteRequestedFor(urlPathEqualTo("/internal/v1/actors/$userId")))
+        assertEquals(0, count("select count(*) from auth.actors"))
+        assertEquals(0, count("select count(*) from auth.user_consents"))
+        assertEquals(0, count("select count(*) from auth.user_roles"))
+        assertEquals(0, count("select count(*) from auth.email_verifications"))
+        // 끝난 장부는 남기지 않는다.
+        assertEquals(0, count("select count(*) from auth.withdrawal_requests"))
+        assertEquals(0, count("select count(*) from auth.withdrawal_targets"))
+        // 지워진 뒤에는 같은 값으로 다시 가입할 수 있다.
+        clock.advance(Duration.ofMinutes(2))
+        assertEquals(201, call("POST", "/users", signupBody(proofFor("a@example.com"))).status)
     }
 
     @Test
-    fun `두 번째 삭제의 연결이 끊겨도 204다`() {
-        assertEquals(201, joined.status)
-        failingOnRetry(Upstreams.content, aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER))
-        assertEquals(204, withdraw().status)
-        assertEquals(0, accounts())
-        Upstreams.chat.verify(2, deleteRequestedFor(urlPathEqualTo("/internal/v1/actors/$userId")))
-    }
-
-    @Test
-    fun `요청 ID를 보내지 않아도 응답과 같은 값을 내부 호출에 전달한다`() {
-        val r = withdraw()
-        Upstreams.chat.verify(deleteRequestedFor(urlPathEqualTo("/internal/v1/actors/$userId")).withHeader("X-Request-Id", equalTo(r.header("X-Request-Id")!!)))
-    }
-
-    @Test
-    fun `채팅 삭제가 실패하면 503이고 로컬 데이터를 유지한다`() {
+    fun `한 서비스가 실패하면 계정을 남기고 그 대상만 재시도 대기로 둔다`() {
         assertEquals(201, joined.status)
         failing(Upstreams.chat, 500)
-        assertKept(withdraw())
+        withdraw()
+        worker.runOnce()
+        assertEquals(1, accounts())
+        assertEquals("WITHDRAWING", jdbc.queryForObject("select status from auth.accounts", String::class.java))
+        val chat = target("CHAT")
+        assertEquals("RETRY_WAIT", chat["status"])
+        assertEquals(1, chat["attempt_count"])
+        assertEquals("HTTP_500", chat["last_error_code"])
+        assertNotNull(chat["next_attempt_at"])
+        assertNull(chat["lease_until"])
+        assertEquals("COMPLETED", target("CONTENT")["status"])
+        assertEquals("PROCESSING", jdbc.queryForObject("select status from auth.withdrawal_requests", String::class.java))
     }
 
     @Test
-    fun `콘텐츠 삭제가 실패하면 503이고 로컬 데이터를 유지한다`() {
+    fun `재시도 시각 전에는 다시 보내지 않고, 시각이 되면 같은 요청 ID로 다시 보내 끝낸다`() {
         assertEquals(201, joined.status)
-        failing(Upstreams.content, 503)
-        assertKept(withdraw())
+        failing(Upstreams.chat, 503)
+        withdraw()
+        val requestId = requestId()
+        worker.runOnce()
+        assertEquals(1, cleanupsTo(Upstreams.chat))
+
+        clock.advance(Duration.ofSeconds(9))
+        worker.runOnce()
+        assertEquals(1, cleanupsTo(Upstreams.chat))
+
+        Upstreams.reset()
+        clock.advance(Duration.ofSeconds(1))
+        worker.runOnce()
+        Upstreams.chat.verify(1, putRequestedFor(urlPathEqualTo("/internal/v1/subject-cleanups/$requestId")))
+        // 이미 끝난 콘텐츠에는 다시 보내지 않는다.
+        assertEquals(0, cleanupsTo(Upstreams.content))
+        assertEquals(0, accounts())
+        assertEquals(0, count("select count(*) from auth.withdrawal_requests"))
     }
 
     @Test
-    fun `내부 토큰이 거부되어도 완료로 처리하지 않는다`() {
-        assertEquals(201, joined.status)
-        failing(Upstreams.content, 401)
-        assertKept(withdraw())
-    }
-
-    @Test
-    fun `리다이렉트 응답은 삭제 성공이 아니다`() {
-        assertEquals(201, joined.status)
-        failing(Upstreams.chat, 302)
-        assertKept(withdraw())
-    }
-
-    @Test
-    fun `응답이 3초 안에 오지 않으면 503이고 제한 시간 안에 끝난다`() {
-        assertEquals(201, joined.status)
-        Upstreams.content.stubFor(delete(urlPathMatching("/internal/v1/actors/.*")).willReturn(aResponse().withStatus(204).withFixedDelay(6000)))
-        val started = System.nanoTime()
-        val r = withdraw()
-        val elapsed = Duration.ofNanos(System.nanoTime() - started)
-        assertTrue(elapsed >= Duration.ofMillis(2900) && elapsed < Duration.ofMillis(5000), elapsed.toString())
-        assertKept(r)
-    }
-
-    @Test
-    fun `실패한 뒤 다시 시도하면 탈퇴가 끝난다`() {
+    fun `재시도 간격은 두 배씩 늘고 상한에서 멈춘다`() {
         assertEquals(201, joined.status)
         failing(Upstreams.content, 500)
-        assertEquals(503, withdraw().status)
+        withdraw()
+        fun waitSeconds(): Long {
+            worker.runOnce()
+            val next = (target("CONTENT")["next_attempt_at"] as java.sql.Timestamp).toInstant()
+            val seconds = Duration.between(clock.instant(), next).seconds
+            clock.advance(Duration.ofSeconds(seconds))
+            return seconds
+        }
+        assertEquals(listOf(10L, 20L, 40L, 80L, 160L, 320L, 600L, 600L), (1..8).map { waitSeconds() })
+        assertEquals(8, target("CONTENT")["attempt_count"])
+    }
+
+    @Test
+    fun `연결이 끊기거나 내부 토큰이 거부되거나 리다이렉트가 와도 완료로 처리하지 않는다`() {
+        assertEquals(201, joined.status)
+        Upstreams.chat.stubFor(put(urlPathMatching(Upstreams.CLEANUP_PATH)).willReturn(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER)))
+        failing(Upstreams.content, 401)
+        withdraw()
+        worker.runOnce()
+        assertEquals("CALL_FAILED", target("CHAT")["last_error_code"])
+        assertEquals("HTTP_401", target("CONTENT")["last_error_code"])
+        assertEquals(1, accounts())
+
         Upstreams.reset()
-        assertEquals(204, withdraw().status)
+        failing(Upstreams.chat, 302)
+        clock.advance(Duration.ofSeconds(10))
+        worker.runOnce()
+        assertEquals("HTTP_302", target("CHAT")["last_error_code"])
+        assertEquals("COMPLETED", target("CONTENT")["status"])
+        assertEquals(1, accounts())
+    }
+
+    @Test
+    fun `응답이 3초 안에 오지 않으면 실패로 두고 제한 시간 안에 끝난다`() {
+        assertEquals(201, joined.status)
+        Upstreams.content.stubFor(put(urlPathMatching(Upstreams.CLEANUP_PATH)).willReturn(aResponse().withStatus(204).withFixedDelay(6000)))
+        withdraw()
+        val started = System.nanoTime()
+        worker.runOnce()
+        val elapsed = Duration.ofNanos(System.nanoTime() - started)
+        assertTrue(elapsed >= Duration.ofMillis(2900) && elapsed < Duration.ofMillis(5000), elapsed.toString())
+        assertEquals("RETRY_WAIT", target("CONTENT")["status"])
+        assertEquals("CALL_FAILED", target("CONTENT")["last_error_code"])
+        assertEquals(1, accounts())
+    }
+
+    @Test
+    fun `작업자가 보내다 멈추면 lease가 지난 뒤 다른 실행이 이어받는다`() {
+        assertEquals(201, joined.status)
+        withdraw()
+        // 보내는 도중 멈춘 작업자를 흉내 낸다: 집기만 하고 결과를 남기지 못했다.
+        jdbc.update(
+            "update auth.withdrawal_targets set status = 'PROCESSING', attempt_count = 1, lease_until = ? where target_service = 'CHAT'",
+            java.sql.Timestamp.from(clock.instant().plusSeconds(60)),
+        )
+        worker.runOnce()
+        assertEquals(0, cleanupsTo(Upstreams.chat))
+        assertEquals("PROCESSING", target("CHAT")["status"])
+        assertEquals(1, accounts())
+
+        clock.advance(Duration.ofSeconds(60))
+        worker.runOnce()
+        assertEquals(1, cleanupsTo(Upstreams.chat))
         assertEquals(0, accounts())
     }
 
     @Test
-    fun `없는 계정의 토큰이면 내부 호출을 하지 않는다`() {
+    fun `다른 서비스를 부르는 동안 DB 잠금을 잡지 않는다`() {
+        assertEquals(201, joined.status)
+        withdraw()
+        val seen = mutableListOf<Int>()
+        // 정리 요청이 처리되는 동안 다른 연결에서 같은 장부 행을 바로 잠글 수 있어야 한다.
+        Upstreams.onRequest = {
+            seen += jdbc.queryForList("select 1 from auth.withdrawal_targets for update nowait").size
+        }
+        worker.runOnce()
+        assertEquals(listOf(3, 3), seen)
+        assertEquals(0, accounts())
+    }
+
+    @Test
+    fun `토큰을 끊지 못하면 503이지만 장부가 남아 작업자가 마저 끊고 끝낸다`() {
+        assertEquals(201, joined.status)
+        // 접수 안의 토큰 차단이 끝나지 못한 상태를 흉내 낸다.
+        withdraw()
+        jdbc.update("update auth.withdrawal_targets set status = 'PENDING', completed_at = null where target_service = 'AUTH_REDIS'")
+        redis.opsForValue().set("auth:family:left-over", "1")
+        worker.runOnce()
+        assertEquals(0, accounts())
+        assertEquals(0, count("select count(*) from auth.withdrawal_requests"))
+    }
+
+    @Test
+    fun `여러 회원의 탈퇴를 한 번에 처리하고 서로 섞이지 않는다`() {
+        assertEquals(201, joined.status)
+        val other = call("POST", "/users", signupBody(proofFor("b@example.com"), email = "b@example.com", nickname = "다른이"))
+        assertEquals(201, other.status)
+        withdraw()
+        worker.runOnce()
+        assertEquals(1, accounts())
+        assertEquals("b@example.com", jdbc.queryForObject("select email from auth.accounts", String::class.java))
+        assertEquals(200, call("GET", "/users/me", bearer = other.body.path("data").path("accessToken").asText()).status)
+    }
+
+    @Test
+    fun `없는 계정의 토큰이면 접수하지 않고 내부 호출도 하지 않는다`() {
         assertEquals(201, joined.status)
         jdbc.update("delete from auth.accounts")
         assertEquals("AUTH_UNAUTHORIZED", withdraw().errorCode())
+        assertEquals(0, count("select count(*) from auth.withdrawal_requests"))
+        worker.runOnce()
         Upstreams.chat.verify(0, anyRequestedFor(urlPathMatching(".*")))
         Upstreams.content.verify(0, anyRequestedFor(urlPathMatching(".*")))
     }
 
     @Test
-    fun `비회원은 탈퇴할 수 없고 내부 호출을 하지 않는다`() {
+    fun `비회원은 탈퇴할 수 없고 장부도 생기지 않는다`() {
         val guest = call("POST", "/guest-tokens").body.path("data").path("accessToken").asText()
         assertEquals("AUTH_UNAUTHORIZED", call("DELETE", "/users/me", bearer = guest).errorCode())
-        Upstreams.chat.verify(0, anyRequestedFor(urlPathMatching(".*")))
+        assertEquals(0, count("select count(*) from auth.withdrawal_requests"))
     }
 }

@@ -85,7 +85,7 @@ class TokenService(
 
     fun revokeAll(userId: UUID) = store.revokeAll(userId)
 
-    /** 계정을 지우면 actor도 함께 지워진다(FK CASCADE). actor가 없으면 탈퇴한 계정이다. */
+    /** 탈퇴 중이거나 지워진 계정이면 그 계열을 끊고 거절한다. 계정을 지우면 actor도 함께 지워진다(FK CASCADE). */
     private fun requireMember(stored: StoredRefresh): Member {
         member(stored.userId)?.let { return it }
         store.revokeFamily(stored.familyId)
@@ -93,7 +93,11 @@ class TokenService(
     }
 
     private fun member(userId: UUID): Member? {
-        val actorId = jdbc.queryForList("select actor_id from auth.actors where user_id = ?", UUID::class.java, userId).firstOrNull() ?: return null
+        // 탈퇴를 접수한 계정(WITHDRAWING)에는 토큰을 새로 주지 않는다.
+        val actorId = jdbc.queryForList(
+            "select a.actor_id from auth.actors a join auth.accounts c on c.user_id = a.user_id where a.user_id = ? and c.status = 'ACTIVE'",
+            UUID::class.java, userId,
+        ).firstOrNull() ?: return null
         return Member(actorId, jdbc.queryForList("select role from auth.user_roles where user_id = ? order by role", String::class.java, userId))
     }
 

@@ -7,6 +7,7 @@ import com.ureka.common.ErrorCode
 import com.ureka.auth.token.IssuedTokens
 import com.ureka.auth.token.RefreshCookie
 import com.ureka.auth.token.TokenService
+import com.ureka.auth.withdrawal.WithdrawalService
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.security.core.annotation.AuthenticationPrincipal
@@ -32,6 +33,8 @@ data class TermsResponse(val items: List<Term>)
 data class TermChangesResponse(val items: List<TermChange>)
 data class ProfileRequest(val nickname: String? = null)
 data class AvailabilityResponse(val field: String, val available: Boolean)
+data class WithdrawalView(val status: String)
+data class WithdrawalResponse(val withdrawal: WithdrawalView)
 
 private fun Account.view() = UserView(id.toString(), username, nickname, email)
 
@@ -41,6 +44,7 @@ class AccountController(
     private val signups: SignupService,
     private val accounts: AccountService,
     private val tokens: TokenService,
+    private val withdrawals: WithdrawalService,
     private val terms: TermService,
     private val cookie: RefreshCookie,
 ) {
@@ -69,9 +73,10 @@ class AccountController(
         ApiResponse(UserResponse(accounts.updateNickname(member(actor), request.nickname).view()))
 
     @DeleteMapping("/users/me")
-    fun withdraw(@AuthenticationPrincipal actor: Actor): ResponseEntity<Void> {
-        accounts.withdraw(member(actor))
-        return ResponseEntity.noContent().headers(cookie.clear()).build()
+    /** 접수만 하고 202로 답한다. 다른 서비스 정리와 계정 삭제는 뒤에서 재시도하며 끝낸다(API-AUTH-009). */
+    fun withdraw(@AuthenticationPrincipal actor: Actor): ResponseEntity<ApiResponse<WithdrawalResponse>> {
+        withdrawals.accept(member(actor))
+        return ResponseEntity.accepted().headers(cookie.clear()).body(ApiResponse(WithdrawalResponse(WithdrawalView("PROCESSING"))))
     }
 
     private fun instant(value: String): Instant =

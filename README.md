@@ -2,7 +2,7 @@
 
 > 공통 기준 문서(요구사항·API 계약·ERD·아키텍처·개발 규칙)는 [kdt-ureka/ureka-docs](https://github.com/kdt-ureka/ureka-docs)에 있습니다. 이 저장소 문서와 다르면 ureka-docs가 기준입니다. Docker 등 공통 가이드는 [ureka-docs/guides](https://github.com/kdt-ureka/ureka-docs/tree/main/guides)를 봅니다.
 
-Ureka 인증 서비스. 이메일 인증, 가입, 로그인, 토큰 재발급(쿠키 `refreshToken`, 경로 `/api/auth/v1`), 비회원 토큰, 약관, 계정 수정, 탈퇴(채팅·콘텐츠로 전파)를 담당합니다. 외부 경로는 `/api/auth/v1`입니다.
+Ureka 인증 서비스. 이메일 인증, 가입, 로그인, 토큰 재발급(쿠키 `refreshToken`, 경로 `/api/auth/v1`), 비회원 토큰, 약관, 계정 수정, 탈퇴(접수 후 채팅·콘텐츠에 정리 요청을 보내고, 모두 끝나면 계정 삭제)를 담당합니다. 외부 경로는 `/api/auth/v1`입니다.
 
 Kotlin 1.9.25 / Spring Boot 3.5.16 / Java 21 / Gradle 8.14.5를 사용합니다. API는 `ureka_API명세서_v1.0`, DB는 ERD 1부(단일 DB `ureka`, 스키마는 Flyway가 만듭니다)를 따릅니다. 공통 코드(`com.ureka.common`: 오류 형식, 토큰 검증, 내부 토큰 필터, 요청 ID, 엄격한 JSON)는 세 Spring 서비스에 같은 내용으로 들어 있습니다.
 
@@ -51,8 +51,9 @@ API 문서는 `API_DOCS_ENABLED=true`일 때 열립니다. 기준 화면은 API 
 | `JWT_PRIVATE_KEY`, `JWT_PUBLIC_KEY` | RS256 키 쌍 PEM. 개인키는 인증 서비스에만 둡니다 |
 | `EMAIL_CODE_SECRET` | 인증 코드 HMAC 키 |
 | `COOKIE_SECURE` | HTTPS가 아니면 false |
-| `CHAT_SERVICE_URL`, `CONTENT_SERVICE_URL` | 탈퇴 때 호출. 기본 `http://localhost:8082`, `http://localhost:8083` |
-| `INTERNAL_SERVICE_TOKEN` | chat, content의 `/internal` 호출에 싣는 토큰. 비어 있으면 탈퇴가 503 |
+| `CHAT_SERVICE_URL`, `CONTENT_SERVICE_URL` | 탈퇴 정리 요청(`PUT /internal/v1/subject-cleanups/{id}`)을 보낼 곳. 기본 `http://localhost:8082`, `http://localhost:8083` |
+| `OPS_SERVICE_URL` | 비워 두면 탈퇴 정리 대상에서 ops를 뺀다. ops에 정리 요청을 받는 API가 생기면 채운다 |
+| `INTERNAL_SERVICE_TOKEN` | chat, content의 `/internal` 호출에 싣는 토큰. 비어 있으면 정리 요청이 거부되어 탈퇴가 끝나지 않고 재시도만 반복 |
 | `API_DOCS_ENABLED` | API 문서 공개 여부 |
 
 진행 기록은 `docs/PROGRESS.md`, 구현 계획은 `docs/plans`에 있습니다.

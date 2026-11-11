@@ -78,7 +78,7 @@ management:
 ureka:
   security:
     jwt-public-key: ${JWT_PUBLIC_KEY:}
-    # 탈퇴할 때 chat, content의 /internal 호출에 싣는다. 비어 있으면 거부되어 탈퇴가 503으로 끝난다.
+    # 탈퇴 정리 요청을 보낼 때 chat, content의 /internal 호출에 싣는다. 비어 있으면 거부되어 정리가 끝나지 않고 재시도만 반복한다.
     internal-token: ${INTERNAL_SERVICE_TOKEN:}
     skip-paths:
       - /api/auth/v1/logout
@@ -95,4 +95,13 @@ ureka:
     mail-from: ${MAIL_FROM:no-reply@ureka.local}
     chat-service-url: ${CHAT_SERVICE_URL:http://localhost:8082}
     content-service-url: ${CONTENT_SERVICE_URL:http://localhost:8083}
+    # 비워 두면 탈퇴 정리 대상에서 ops를 뺀다. ops에 PUT /internal/v1/subject-cleanups 가 생기면 채운다.
+    ops-service-url: ${OPS_SERVICE_URL:}
     internal-call-timeout: 3s
+    withdrawal:
+      worker-enabled: true
+      poll-interval: 5s
+      lease: 60s
+      retry-base: 10s
+      retry-max: 10m
+      batch-size: 20

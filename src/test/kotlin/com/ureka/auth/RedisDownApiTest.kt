@@ -54,7 +54,7 @@ class RedisDownApiTest : IntegrationTest() {
     @Test
     fun `로그인, 갱신, 로그아웃은 503이다`() {
         jdbc.update(
-            "insert into auth.accounts (user_id, username, email, password_hash, nickname, email_verified_at) values (gen_random_uuid(), 'auser', 'a@example.com', ?, '규진', now())",
+            "insert into auth.accounts (user_id, username, email, password_hash, nickname, email_verified_at, status) values (gen_random_uuid(), 'auser', 'a@example.com', ?, '규진', now(), 'ACTIVE')",
             encoder.encode(PASSWORD),
         )
         jdbc.update("insert into auth.actors (actor_id, kind, user_id) select gen_random_uuid(), 'MEMBER', user_id from auth.accounts")
