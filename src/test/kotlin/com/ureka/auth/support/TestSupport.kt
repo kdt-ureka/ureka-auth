@@ -2,13 +2,14 @@ package com.ureka.auth.support
 
 import com.github.tomakehurst.wiremock.WireMockServer
 import com.github.tomakehurst.wiremock.client.WireMock.aResponse
-import com.github.tomakehurst.wiremock.client.WireMock.delete
+import com.github.tomakehurst.wiremock.client.WireMock.put
 import com.github.tomakehurst.wiremock.client.WireMock.urlPathMatching
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration.options
 import com.github.tomakehurst.wiremock.extension.ResponseDefinitionTransformerV2
 import com.github.tomakehurst.wiremock.http.ResponseDefinition
 import com.github.tomakehurst.wiremock.stubbing.ServeEvent
 import com.ureka.auth.email.EmailSender
+import com.ureka.auth.withdrawal.WithdrawalWorker
 import org.junit.jupiter.api.BeforeEach
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -81,7 +82,7 @@ class TestBeans {
     @Bean @Primary fun countingPasswordEncoder(): CountingPasswordEncoder = CountingPasswordEncoder()
 }
 
-/** 탈퇴가 호출하는 채팅, 콘텐츠 서비스 자리. 모든 테스트가 같은 컨텍스트를 쓰도록 포트를 고정해 둔다. */
+/** 탈퇴 정리 요청을 받는 채팅, 콘텐츠, ops 서비스 자리. 모든 테스트가 같은 컨텍스트를 쓰도록 포트를 고정해 둔다. */
 object Upstreams {
     /** 응답을 보내기 전에 불린다. 호출 시점의 로컬 상태를 경쟁 없이 관찰할 때 쓴다. */
     @Volatile var onRequest: (() -> Unit)? = null
@@ -97,12 +98,14 @@ object Upstreams {
 
     val chat: WireMockServer = WireMockServer(options().dynamicPort().extensions(probe)).apply { start() }
     val content: WireMockServer = WireMockServer(options().dynamicPort().extensions(probe)).apply { start() }
+    val ops: WireMockServer = WireMockServer(options().dynamicPort().extensions(probe)).apply { start() }
+    const val CLEANUP_PATH = "/internal/v1/subject-cleanups/.*"
 
     fun reset() {
         onRequest = null
-        listOf(chat, content).forEach {
+        listOf(chat, content, ops).forEach {
             it.resetAll()
-            it.stubFor(delete(urlPathMatching("/internal/v1/actors/.*")).willReturn(aResponse().withStatus(204)))
+            it.stubFor(put(urlPathMatching(CLEANUP_PATH)).willReturn(aResponse().withStatus(204)))
         }
     }
 }
@@ -123,6 +126,7 @@ abstract class IntegrationTest {
     @Autowired protected lateinit var clock: MutableClock
     @Autowired protected lateinit var mail: FakeEmailSender
     @Autowired protected lateinit var encoder: CountingPasswordEncoder
+    @Autowired protected lateinit var worker: WithdrawalWorker
 
     protected val json: JsonMapper = JsonMapper.builder().build()
 
@@ -138,7 +142,7 @@ abstract class IntegrationTest {
 
     @BeforeEach
     fun resetState() {
-        jdbc.execute("TRUNCATE auth.accounts, auth.actors, auth.email_verifications, auth.user_consents, auth.user_roles, auth.term_versions CASCADE")
+        jdbc.execute("TRUNCATE auth.accounts, auth.actors, auth.email_verifications, auth.user_consents, auth.user_roles, auth.term_versions, auth.withdrawal_requests, auth.withdrawal_targets CASCADE")
         jdbc.update(
             "INSERT INTO auth.term_versions (term_version_id, term_code, version, title, body, required, effective_at) VALUES " +
                 "('$SERVICE_TERM', 'service', '1', '서비스 이용약관', '본문', true, '2026-01-01T00:00:00Z'), " +
