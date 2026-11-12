@@ -25,6 +25,7 @@ private data class Claimed(val requestId: UUID, val target: WithdrawalTarget, va
  * 4. 모든 대상이 끝난 요청은 계정을 지우고 장부를 닫은 뒤 장부도 지운다.
  *
  * 작업자가 호출 도중 멈추면 lease가 지난 뒤 다른 실행이 같은 대상을 다시 집는다. 받는 쪽이 같은 요청을 다시 받아도 되므로 안전하다.
+ * 먼저 집었던 쪽이 뒤늦게 돌아와도 결과를 쓰지 못한다(attempt_count로 자기가 집은 것인지 확인한다).
  */
 @Component
 class WithdrawalWorker(
@@ -100,6 +101,14 @@ class WithdrawalWorker(
     }
 
     private fun process(claimed: Claimed) {
+        // 묶음으로 집어 차례로 보내므로 뒤쪽 대상은 기다리는 동안 lease를 써 버린다. 보내기 직전에 lease를 새로 건다.
+        // 그사이 다른 실행이 다시 집었다면(attempt_count가 달라졌다면) 이 대상은 이제 그쪽 것이므로 보내지 않는다.
+        val stillMine = jdbc.update(
+            "update auth.withdrawal_targets set lease_until = ? " +
+                "where request_id = ? and target_service = ? and status = 'PROCESSING' and attempt_count = ?",
+            Timestamp.from(clock.instant().plus(settings.lease)), claimed.requestId, claimed.target.name, claimed.attempt,
+        ) == 1
+        if (!stillMine) return
         val error = try {
             send(claimed)
         } catch (e: RuntimeException) {
@@ -107,17 +116,19 @@ class WithdrawalWorker(
             "INTERNAL_ERROR"
         }
         val now = clock.instant()
+        // attempt_count는 집을 때마다 1씩 늘어 "이번에 집은 표"가 된다. 호출 중 lease가 끝나 다른 실행이 다시 집었다면
+        // 값이 달라져 아래 UPDATE가 아무 행도 바꾸지 않는다. 늦게 돌아온 결과가 새로 집은 쪽의 상태를 덮지 않는다.
         if (error == null) {
             jdbc.update(
                 "update auth.withdrawal_targets set status = 'COMPLETED', completed_at = ?, lease_until = null, next_attempt_at = null, last_error_code = null " +
-                    "where request_id = ? and target_service = ? and status = 'PROCESSING'",
-                Timestamp.from(now), claimed.requestId, claimed.target.name,
+                    "where request_id = ? and target_service = ? and status = 'PROCESSING' and attempt_count = ?",
+                Timestamp.from(now), claimed.requestId, claimed.target.name, claimed.attempt,
             )
         } else {
             jdbc.update(
                 "update auth.withdrawal_targets set status = 'RETRY_WAIT', next_attempt_at = ?, lease_until = null, last_error_code = ? " +
-                    "where request_id = ? and target_service = ? and status = 'PROCESSING'",
-                Timestamp.from(now.plus(backoff(claimed.attempt))), error, claimed.requestId, claimed.target.name,
+                    "where request_id = ? and target_service = ? and status = 'PROCESSING' and attempt_count = ?",
+                Timestamp.from(now.plus(backoff(claimed.attempt))), error, claimed.requestId, claimed.target.name, claimed.attempt,
             )
         }
     }

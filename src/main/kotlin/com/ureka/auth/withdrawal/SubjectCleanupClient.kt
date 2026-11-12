@@ -41,7 +41,8 @@ class SubjectCleanupClient(properties: AuthProperties, security: SecurityPropert
                 .header(REQUEST_ID_HEADER, "req_${UUID.randomUUID()}")
                 .body(body)
                 .retrieve().toBodilessEntity().statusCode
-            if (status.is2xxSuccessful) null else "HTTP_${status.value()}"
+            // 계약에서 정리 완료는 204뿐이다. 202 같은 "접수만 함"을 완료로 보면 데이터가 남은 채 계정이 지워진다.
+            if (status.value() == 204) null else "HTTP_${status.value()}"
         } catch (e: RestClientResponseException) {
             "HTTP_${e.statusCode.value()}"
         } catch (e: RestClientException) {

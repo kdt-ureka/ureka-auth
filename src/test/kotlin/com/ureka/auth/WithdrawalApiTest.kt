@@ -200,6 +200,110 @@ class WithdrawalApiTest : IntegrationTest() {
     }
 
     @Test
+    fun `204가 아닌 2xx는 정리 완료로 보지 않는다`() {
+        assertEquals(201, joined.status)
+        withdraw()
+        // 계약(INT-USER-001)에서 정리 완료는 204뿐이다. 202 같은 "접수만 함"을 완료로 보면 데이터가 남은 채 계정이 지워진다.
+        for (status in listOf(200, 201, 202)) {
+            failing(Upstreams.chat, status)
+            worker.runOnce()
+            assertEquals("RETRY_WAIT", target("CHAT")["status"])
+            assertEquals("HTTP_$status", target("CHAT")["last_error_code"])
+            assertEquals(1, accounts())
+            clock.advance(Duration.ofMinutes(10))
+        }
+        Upstreams.reset()
+        worker.runOnce()
+        assertEquals(0, accounts())
+    }
+
+    /** 호출 도중 lease가 끝나 다른 작업자가 CHAT 대상을 다시 집은 상황을 만든다. */
+    private fun reclaimChatDuringCall() {
+        var done = false
+        Upstreams.onRequest = {
+            if (!done) {
+                done = true
+                jdbc.update(
+                    "update auth.withdrawal_targets set status = 'PROCESSING', attempt_count = attempt_count + 1, lease_until = ? where target_service = 'CHAT'",
+                    java.sql.Timestamp.from(clock.instant().plusSeconds(60)),
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `늦게 돌아온 작업자의 성공 결과는 다시 집은 작업자의 상태를 덮지 않는다`() {
+        assertEquals(201, joined.status)
+        withdraw()
+        reclaimChatDuringCall()
+        worker.runOnce()
+        val chat = target("CHAT")
+        assertEquals("PROCESSING", chat["status"])
+        assertEquals(2, chat["attempt_count"])
+        assertNotNull(chat["lease_until"])
+        assertEquals(1, accounts())
+
+        // 다시 집은 쪽이 끝내지 못하면 lease가 지난 뒤 이어받아 끝낸다.
+        Upstreams.onRequest = null
+        clock.advance(Duration.ofSeconds(60))
+        worker.runOnce()
+        assertEquals(0, accounts())
+    }
+
+    @Test
+    fun `늦게 돌아온 작업자의 실패 결과도 다시 집은 작업자의 상태를 덮지 않는다`() {
+        assertEquals(201, joined.status)
+        failing(Upstreams.chat, 500)
+        withdraw()
+        reclaimChatDuringCall()
+        worker.runOnce()
+        val chat = target("CHAT")
+        assertEquals("PROCESSING", chat["status"])
+        assertEquals(2, chat["attempt_count"])
+        assertNull(chat["last_error_code"])
+        assertNull(chat["next_attempt_at"])
+    }
+
+    @Test
+    fun `보내기 전에 이미 다른 작업자가 다시 집은 대상에는 요청을 보내지 않는다`() {
+        assertEquals(201, joined.status)
+        withdraw()
+        // 한 번에 집은 묶음을 차례로 보내는 동안, 아직 보내지 않은 뒤쪽 대상을 다른 작업자가 가져간 상황이다.
+        var done = false
+        Upstreams.onRequest = {
+            if (!done) {
+                done = true
+                jdbc.update(
+                    "update auth.withdrawal_targets set attempt_count = attempt_count + 1, lease_until = ? where status = 'PROCESSING'",
+                    java.sql.Timestamp.from(clock.instant().plusSeconds(60)),
+                )
+            }
+        }
+        worker.runOnce()
+        assertEquals(1, cleanupsTo(Upstreams.chat) + cleanupsTo(Upstreams.content))
+        assertEquals("PROCESSING", target("CHAT")["status"])
+        assertEquals("PROCESSING", target("CONTENT")["status"])
+        assertEquals(1, accounts())
+    }
+
+    @Test
+    fun `묶음에서 차례를 기다린 대상도 보내는 순간부터 lease를 새로 받는다`() {
+        assertEquals(201, joined.status)
+        withdraw()
+        val leases = mutableListOf<java.time.Instant>()
+        Upstreams.onRequest = {
+            // 앞 대상을 처리하는 데 50초가 걸렸다고 친다. 뒤 대상은 보내는 시점 기준으로 60초를 받아야 한다.
+            leases += jdbc.queryForList("select lease_until from auth.withdrawal_targets where status = 'PROCESSING'", java.sql.Timestamp::class.java)
+                .maxOf { it.toInstant() }
+            clock.advance(Duration.ofSeconds(50))
+        }
+        val started = clock.instant()
+        worker.runOnce()
+        assertEquals(listOf(started.plusSeconds(60), started.plusSeconds(110)), leases)
+        assertEquals(0, accounts())
+    }
+
+    @Test
     fun `응답이 3초 안에 오지 않으면 실패로 두고 제한 시간 안에 끝난다`() {
         assertEquals(201, joined.status)
         Upstreams.content.stubFor(put(urlPathMatching(Upstreams.CLEANUP_PATH)).willReturn(aResponse().withStatus(204).withFixedDelay(6000)))
