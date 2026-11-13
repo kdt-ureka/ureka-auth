@@ -1,0 +1,12 @@
+# 명시적으로 observability 프로필을 켤 때만 관리 포트를 연다.
+# Docker/kind에서 9091은 외부 공개 없이 Prometheus에만 연결한다.
+management:
+  server:
+    port: ${MANAGEMENT_SERVER_PORT:9091}
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  metrics:
+    tags:
+      application: ${spring.application.name}
