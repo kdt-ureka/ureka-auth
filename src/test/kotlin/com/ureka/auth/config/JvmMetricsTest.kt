@@ -5,6 +5,7 @@ import com.ureka.common.ErrorWriter
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.springframework.boot.test.autoconfigure.actuate.observability.AutoConfigureObservability
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.test.web.server.LocalManagementPort
 import org.springframework.boot.test.web.server.LocalServerPort
@@ -22,6 +23,7 @@ import java.net.http.HttpResponse
     properties = ["management.server.port=0"],
 )
 @ActiveProfiles("test", "observability")
+@AutoConfigureObservability(tracing = false)
 class JvmMetricsTest {
     @LocalServerPort private var port: Int = 0
     @LocalManagementPort private var managementPort: Int = 0
@@ -43,7 +45,7 @@ class JvmMetricsTest {
             assertEquals(401, response.statusCode())
             assertTrue(!response.body().contains("jvm_memory_used_bytes"))
         }
-        val response = request(managementPort, "/actuator/prometheus", "test-internal-token")
+        val response = request(managementPort, "/actuator/prometheus", "test-internal-token", "invalid")
         assertEquals(200, response.statusCode(), "관리 포트 응답: " + response.body().take(200))
         for (area in listOf("heap", "nonheap")) {
             assertTrue(response.body().lineSequence().any { it.startsWith("jvm_memory_used_bytes{") && it.contains("area=" + '"' + area + '"') })
