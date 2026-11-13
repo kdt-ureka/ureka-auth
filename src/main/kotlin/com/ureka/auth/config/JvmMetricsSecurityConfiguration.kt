@@ -13,9 +13,9 @@ import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.context.annotation.Profile
 import org.springframework.core.annotation.Order
-import org.springframework.http.HttpMethod
 import org.springframework.security.config.annotation.web.builders.HttpSecurity
 import org.springframework.security.config.http.SessionCreationPolicy
+import org.springframework.security.web.util.matcher.RequestMatcher
 import org.springframework.security.web.SecurityFilterChain
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter
 import org.springframework.web.filter.OncePerRequestFilter
@@ -40,7 +40,8 @@ class JvmMetricsSecurityConfiguration {
         .exceptionHandling { it.authenticationEntryPoint(errors) }
         .addFilterBefore(JvmMetricsTokenFilter(token, errors), UsernamePasswordAuthenticationFilter::class.java)
         .authorizeHttpRequests {
-            it.requestMatchers(HttpMethod.GET, "/actuator/prometheus").permitAll()
+            // 체인 자체가 Prometheus endpoint로 한정돼 있으므로 다른 서블릿의 MVC 경로 매칭을 재사용하지 않는다.
+            it.requestMatchers(RequestMatcher { request -> request.method == "GET" }).permitAll()
             it.anyRequest().denyAll()
         }
         .build()
