@@ -43,7 +43,7 @@ class JvmMetricsTest {
             assertEquals(401, response.statusCode())
             assertTrue(!response.body().contains("jvm_memory_used_bytes"))
         }
-        val response = request(managementPort, "/actuator/prometheus", "test-internal-token", "invalid")
+        val response = request(managementPort, "/actuator/prometheus", "test-internal-token")
         assertEquals(200, response.statusCode(), "관리 포트 응답: " + response.body().take(200))
         for (area in listOf("heap", "nonheap")) {
             assertTrue(response.body().lineSequence().any { it.startsWith("jvm_memory_used_bytes{") && it.contains("area=" + '"' + area + '"') })
