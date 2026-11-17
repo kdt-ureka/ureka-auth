@@ -29,7 +29,7 @@ class JvmMetricsSecurityConfiguration {
     fun metricsSecurityChain(
         http: HttpSecurity,
         errors: ErrorWriter,
-        @Value("\${ureka.security.internal-token:}") token: String,
+        @Value("\${ureka.observability.scrape-token:}") token: String,
     ): SecurityFilterChain = http
         .securityMatcher(EndpointRequest.to("prometheus"))
         .csrf { it.disable() }
@@ -58,3 +58,4 @@ internal class JvmMetricsTokenFilter(private val token: String, private val erro
         chain.doFilter(request, response)
     }
 }
+

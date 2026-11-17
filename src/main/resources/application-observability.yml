@@ -1,5 +1,5 @@
 # 명시적으로 observability 프로필을 켤 때만 관리 포트를 연다.
-# Docker/kind에서 9091은 외부 공개 없이 Prometheus에만 연결한다.
+# 9091은 외부 공개 없이 Prometheus에만 연결한다. 업무 내부 토큰을 재사용하지 않는다.
 management:
   server:
     port: ${MANAGEMENT_SERVER_PORT:9091}
@@ -10,3 +10,8 @@ management:
   metrics:
     tags:
       application: ${spring.application.name}
+
+ureka:
+  observability:
+    scrape-token: ${METRICS_SCRAPE_TOKEN:}
+

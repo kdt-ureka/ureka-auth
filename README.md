@@ -60,6 +60,13 @@ API 문서는 `API_DOCS_ENABLED=true`일 때 열립니다. 기준 화면은 API 
 
 ## 협업 및 배포 원칙
 
+### 선택형 JVM 지표 수집
+
+`observability` 프로필에서만 별도 관리 포트(기본 9091)를 엽니다. `METRICS_SCRAPE_TOKEN`은 업무용 `INTERNAL_SERVICE_TOKEN`과 다른 임의의 값으로 준비합니다. 비어 있거나 공백이면 지표 조회를 거부합니다. 헤더 이름은 기존 `X-Internal-Token`을 유지하지만, `/actuator/prometheus`에 싣는 자격은 수집 전용입니다. 수집 토큰을 업무 `/internal` 자격으로 재사용하지 않습니다.
+
+관리 포트의 `/actuator/health`는 기존 probe 동작을 위해 노출을 유지하고 상세 정보는 공개하지 않습니다. 업무 포트·JWT·내부 업무 API 규칙은 바꾸지 않습니다. 배포 Secret과 9091 NetworkPolicy는 별도 GitOps 리뷰 후 연결합니다.
+
 - 작업 브랜치 → PR → main을 사용하며 develop 브랜치는 두지 않습니다.
 - dev/prod는 GitOps 환경별 설정으로 구분합니다.
 - main 병합은 prod 배포를 뜻하지 않습니다.
+
