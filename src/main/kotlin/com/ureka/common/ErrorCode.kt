@@ -18,6 +18,7 @@ enum class ErrorCode(val status: HttpStatus, val message: String) {
     AUTH_FORBIDDEN(HttpStatus.FORBIDDEN, "권한이 없습니다."),
     AUTH_DUPLICATED_VALUE(HttpStatus.CONFLICT, "이미 사용 중인 값입니다."),
     AUTH_EMAIL_NOT_VERIFIED(HttpStatus.BAD_REQUEST, "이메일 인증을 확인해 주세요."),
+    AUTH_BOT_CHECK_FAILED(HttpStatus.BAD_REQUEST, "사람 확인을 다시 진행해 주세요."),
     AUTH_TERM_VERSION_CHANGED(HttpStatus.CONFLICT, "약관이 변경되었습니다. 다시 확인해 주세요."),
     USER_NICKNAME_DUPLICATED(HttpStatus.CONFLICT, "이미 사용 중인 닉네임입니다."),
     PERSONA_CUSTOM_EXISTS(HttpStatus.CONFLICT, "이미 나만의 페르소나가 있습니다."),

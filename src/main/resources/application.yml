@@ -105,3 +105,9 @@ ureka:
       retry-base: 10s
       retry-max: 10m
       batch-size: 20
+    # 비회원 신규 발급 봇 확인. 기본 꺼짐. 켜면 비밀키와 허용 hostname이 꼭 있어야 한다.
+    turnstile:
+      enabled: ${TURNSTILE_ENABLED:false}
+      secret-key: ${TURNSTILE_SECRET_KEY:}
+      allowed-hostnames: ${TURNSTILE_ALLOWED_HOSTNAMES:ureka.magonjal.com}
+      timeout: 3s
