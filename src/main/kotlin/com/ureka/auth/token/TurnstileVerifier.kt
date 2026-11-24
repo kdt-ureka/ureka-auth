@@ -83,6 +83,9 @@ class TurnstileVerifier(properties: AuthProperties) {
     internal fun decide(reply: SiteverifyReply?): BotCheck {
         // 11/23 규 결정. Cloudflare에 닿지 못하면 막되(fail-closed), 사용자 잘못이 아니니 503으로 다시 오게 한다.
         if (reply == null) return BotCheck.UNAVAILABLE
+        // 답은 왔는데 이상하다 (빈 응답 {}, 통과인데 hostname 없음). 사용자가 다시 풀어도 안 고쳐지니 503.
+        if (reply.success && reply.hostname.isNullOrBlank()) return BotCheck.UNAVAILABLE
+        if (!reply.success && reply.errorCodes.isEmpty()) return BotCheck.UNAVAILABLE
         // success만 믿지 않는다. 다른 도메인(localhost 포함)에서 푼 토큰은 우리가 거른다.
         if (reply.success && reply.hostname in config.allowedHostnames) return BotCheck.PASSED
         // 우리 비밀키 설정이나 Cloudflare 내부 문제는 사용자가 다시 풀어도 안 고쳐진다. 503으로 알림이 울리게 한다.

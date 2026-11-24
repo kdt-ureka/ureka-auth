@@ -169,6 +169,26 @@ class GuestTurnstileApiTest : IntegrationTest() {
         assertRejected(503, "COMMON_SERVICE_UNAVAILABLE", issue())
     }
 
+    // 답은 왔지만 이상한 경우. 사용자가 다시 풀어도 안 고쳐지니 400으로 탓하지 않는다 (docs#109 3-1)
+
+    @Test
+    fun `Cloudflare가 빈 응답을 주면 503으로 막는다`() {
+        cloudflareAnswers("""{}""")
+        assertRejected(503, "COMMON_SERVICE_UNAVAILABLE", issue())
+    }
+
+    @Test
+    fun `통과라면서 hostname이 없으면 503으로 막는다`() {
+        cloudflareAnswers("""{"success":true,"error-codes":[]}""")
+        assertRejected(503, "COMMON_SERVICE_UNAVAILABLE", issue())
+    }
+
+    @Test
+    fun `통과라면서 hostname이 빈 값이면 503으로 막는다`() {
+        cloudflareAnswers("""{"success":true,"hostname":"","error-codes":[]}""")
+        assertRejected(503, "COMMON_SERVICE_UNAVAILABLE", issue())
+    }
+
     // ── 인증 메일 발송 (봇 가드 두 번째 자리) ───────────────
 
     private fun sendMail(token: String? = TOKEN) =
