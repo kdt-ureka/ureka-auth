@@ -64,6 +64,13 @@ class TokenApiTest : IntegrationTest() {
     }
 
     @Test
+    fun `봇 확인이 꺼져 있으면 토큰을 보내도 안 보내도 지금처럼 발급한다`() {
+        assertEquals(201, call("POST", "/guest-tokens").status)
+        assertEquals(201, call("POST", "/guest-tokens", """{"turnstileToken":"anything"}""").status)
+        assertEquals(201, call("POST", "/guest-tokens", "{}").status)
+    }
+
+    @Test
     fun `비회원 토큰은 actor_id가 sub와 같고 auth actors에 GUEST 행을 남긴다`() {
         val r = call("POST", "/guest-tokens")
         assertEquals(201, r.status)

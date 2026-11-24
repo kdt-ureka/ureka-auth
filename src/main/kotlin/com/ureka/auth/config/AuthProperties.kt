@@ -19,7 +19,21 @@ data class AuthProperties(
     /** 비어 있으면 탈퇴 정리 대상에서 ops를 뺀다. ops에 정리 요청을 받는 API가 생기면 채운다. */
     val opsServiceUrl: String = "",
     val withdrawal: Withdrawal = Withdrawal(),
+    val turnstile: Turnstile = Turnstile(),
 ) {
+    /** 비회원 신규 발급 때 Cloudflare Turnstile 봇 확인. 기본은 꺼짐이라 프론트 위젯보다 먼저 배포해도 지금 흐름이 그대로다. */
+    data class Turnstile(
+        val enabled: Boolean = false,
+        /** 서버 검증용 비밀키. 환경 변수(TURNSTILE_SECRET_KEY)로만 받는다. */
+        val secretKey: String = "",
+        val verifyUrl: String = "https://challenges.cloudflare.com/turnstile/v0/siteverify",
+        /** 이 hostname에서 푼 토큰만 받는다. 다른 사이트에서 받은 토큰을 가져와 쓰는 것을 막는다. */
+        val allowedHostnames: List<String> = emptyList(),
+        val timeout: Duration = Duration.ofSeconds(3),
+    ) {
+        override fun toString() = "Turnstile(enabled=$enabled, secretKey=***, allowedHostnames=$allowedHostnames, timeout=$timeout)"
+    }
+
     /** 탈퇴 정리 작업자 설정. 계약에 숫자가 없어 여기서 정한다. */
     data class Withdrawal(
         /** false면 작업자가 스스로 돌지 않는다. 테스트가 직접 돌릴 때 쓴다. */
@@ -34,6 +48,9 @@ data class AuthProperties(
 
     init {
         require(codeSecret.isNotBlank()) { "EMAIL_CODE_SECRET이 필요합니다." }
+        // 켰는데 키가 없으면 모든 신규 발급이 막힌다. 배포 때 바로 알아채도록 시작부터 실패시킨다.
+        require(!turnstile.enabled || turnstile.secretKey.isNotBlank()) { "TURNSTILE_ENABLED=true면 TURNSTILE_SECRET_KEY가 필요합니다." }
+        require(!turnstile.enabled || turnstile.allowedHostnames.isNotEmpty()) { "TURNSTILE_ENABLED=true면 TURNSTILE_ALLOWED_HOSTNAMES가 필요합니다." }
     }
 
     override fun toString() = "AuthProperties(jwtPrivateKey=***, codeSecret=***, mailFrom=$mailFrom)"

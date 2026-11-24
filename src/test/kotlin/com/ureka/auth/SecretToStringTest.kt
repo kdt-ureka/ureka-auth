@@ -6,6 +6,7 @@ import com.ureka.auth.account.SignupRequest
 import com.ureka.auth.account.UserView
 import com.ureka.auth.config.AuthProperties
 import com.ureka.auth.email.ConfirmRequest
+import com.ureka.auth.email.IssueRequest
 import com.ureka.auth.email.SignupProof
 import com.ureka.auth.token.IssuedTokens
 import com.ureka.auth.token.TokenResponse
@@ -24,6 +25,7 @@ class SecretToStringTest {
             LoginRequest("a@example.com", secret),
             SignupRequest("auser", "규진", secret, "a@example.com", secret, emptyList()),
             ConfirmRequest(secret),
+            IssueRequest("a@example.com", secret),
             SignupProof(secret, at),
             TokenResponse(secret, at),
             IssuedTokens(secret, at, secret, at),

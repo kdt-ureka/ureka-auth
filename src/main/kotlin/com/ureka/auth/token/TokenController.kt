@@ -12,10 +12,16 @@ import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.CookieValue
 import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestHeader
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
 import java.time.Instant
+
+/** 본문 없이 불러도 된다. 봇 확인이 켜져 있으면 새 비회원을 만들 때만 turnstileToken이 필요하다. */
+data class GuestTokenRequest(val turnstileToken: String? = null) {
+    override fun toString() = "GuestTokenRequest(turnstileToken=***)"
+}
 
 data class TokenResponse(val accessToken: String, val expiresAt: Instant) {
     override fun toString() = "TokenResponse(expiresAt=$expiresAt, accessToken=***)"
@@ -27,15 +33,21 @@ class TokenController(
     private val tokens: TokenService,
     private val cookie: RefreshCookie,
     private val verifier: TokenVerifier,
+    private val turnstile: TurnstileVerifier,
 ) {
     @PostMapping("/guest-tokens")
-    fun guest(@RequestHeader(HttpHeaders.AUTHORIZATION, required = false) authorization: String?): ResponseEntity<ApiResponse<TokenResponse>> {
+    fun guest(
+        @RequestHeader(HttpHeaders.AUTHORIZATION, required = false) authorization: String?,
+        @RequestBody(required = false) request: GuestTokenRequest?,
+    ): ResponseEntity<ApiResponse<TokenResponse>> {
         val existing = bearerToken(authorization)
         if (existing != null) {
             val actor = verifier.verify(existing)
             if (actor.isMember) throw ApiException(ErrorCode.AUTH_UNAUTHORIZED)
             return ResponseEntity.ok(ApiResponse(TokenResponse(existing, actor.expiresAt)))
         }
+        // 이미 가진 비회원 토큰을 돌려줄 때는 묻지 않는다. 새 actor를 만들 때만 확인한다.
+        turnstile.requirePassed(request?.turnstileToken)
         val (token, expiresAt) = tokens.issueGuest()
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse(TokenResponse(token, expiresAt)))
     }
