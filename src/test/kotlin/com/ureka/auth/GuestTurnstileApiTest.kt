@@ -21,7 +21,8 @@ import org.springframework.test.context.DynamicPropertySource
 import org.springframework.test.context.TestPropertySource
 
 /**
- * 봇 확인을 켠 상태의 비회원 발급 (auth#44). Cloudflare 자리는 WireMock이 대신한다.
+ * 봇 확인(봇 가드)을 켠 상태의 비회원 발급과 인증 메일 발송 (auth#44). Cloudflare 자리는 WireMock이 대신한다.
+ * 판단(decide)은 비회원 발급으로 모두 시험하고, 인증 메일 발송은 가드가 메일보다 먼저 서는지만 본다.
  * 실제 Cloudflare 시험용 키로 돌리는 시험은 TurnstileLiveTest에 있다.
  */
 @ExtendWith(OutputCaptureExtension::class)
@@ -166,6 +167,46 @@ class GuestTurnstileApiTest : IntegrationTest() {
     fun `Cloudflare 응답을 읽을 수 없으면 503으로 막는다`() {
         cloudflare.stubFor(post(urlPathEqualTo(PATH)).willReturn(aResponse().withHeader("Content-Type", "application/json").withBody("<html>")))
         assertRejected(503, "COMMON_SERVICE_UNAVAILABLE", issue())
+    }
+
+    // ── 인증 메일 발송 (봇 가드 두 번째 자리) ───────────────
+
+    private fun sendMail(token: String? = TOKEN) =
+        call("POST", "/email-verifications", token?.let { """{"email":"a@example.com","turnstileToken":"$it"}""" } ?: """{"email":"a@example.com"}""")
+
+    @Test
+    fun `인증 메일 - 통과하고 우리 도메인이면 메일을 보낸다`() {
+        cloudflareAnswers("""{"success":true,"hostname":"ureka.magonjal.com","error-codes":[]}""")
+        assertEquals(202, sendMail().status)
+        assertEquals(1, mail.sent.size)
+        assertEquals(1, cloudflareCalls())
+    }
+
+    @Test
+    fun `인증 메일 - 확인 토큰 없이 부르면 메일을 보내지 않는다`() {
+        val r = sendMail(token = null)
+        assertEquals(400, r.status)
+        assertEquals("AUTH_BOT_CHECK_FAILED", r.errorCode())
+        assertEquals(0, mail.sent.size)
+        assertEquals(0, cloudflareCalls())
+    }
+
+    @Test
+    fun `인증 메일 - Cloudflare가 실패라고 하면 메일을 보내지 않는다`() {
+        cloudflareAnswers("""{"success":false,"error-codes":["invalid-input-response"]}""")
+        val r = sendMail()
+        assertEquals(400, r.status)
+        assertEquals("AUTH_BOT_CHECK_FAILED", r.errorCode())
+        assertEquals(0, mail.sent.size)
+    }
+
+    @Test
+    fun `인증 메일 - Cloudflare 장애면 503이고 메일을 보내지 않는다`() {
+        cloudflare.stubFor(post(urlPathEqualTo(PATH)).willReturn(aResponse().withStatus(500)))
+        val r = sendMail()
+        assertEquals(503, r.status)
+        assertEquals("COMMON_SERVICE_UNAVAILABLE", r.errorCode())
+        assertEquals(0, mail.sent.size)
     }
 
     // ── 비밀값 ──────────────────────────────────────

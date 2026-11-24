@@ -28,6 +28,13 @@ class EmailVerificationApiTest : IntegrationTest() {
     }
 
     @Test
+    fun `봇 확인이 꺼져 있으면 turnstileToken이 있어도 그대로 메일을 보낸다`() {
+        val r = call("POST", "/email-verifications", """{"email":"a@example.com","turnstileToken":"anything"}""")
+        assertEquals(202, r.status)
+        assertEquals(1, mail.sent.size)
+    }
+
+    @Test
     fun `응답 헤더의 요청 ID는 meta와 같고 no-store다`() {
         val r = call("POST", "/email-verifications", """{"email":"a@example.com"}""")
         assertEquals(r.header("X-Request-Id"), r.body.path("meta").path("requestId").asText())
