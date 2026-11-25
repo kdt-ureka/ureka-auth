@@ -25,6 +25,7 @@ data class SignupProof(val emailVerificationToken: String, val expiresAt: Instan
 class EmailVerificationService(
     private val verifications: EmailVerificationRepository,
     private val sender: EmailSender,
+    private val limiter: MailRateLimiter,
     private val properties: AuthProperties,
     private val transaction: TransactionTemplate,
     private val entityManager: EntityManager,
@@ -32,10 +33,24 @@ class EmailVerificationService(
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
-    fun issue(rawEmail: String?): IssuedVerification {
+    /** clientIp: 요청한 쪽 IP. 주소를 바꿔 가며 보내는 것을 막는 데 쓴다 (auth#32). */
+    fun issue(rawEmail: String?, clientIp: String): IssuedVerification {
         val email = InputRules.normalizeEmail(rawEmail ?: throw ApiException.invalid("email", "REQUIRED"))
         if (!InputRules.isValidEmail(email)) throw ApiException.invalid("email", "INVALID_FORMAT")
 
+        // 막기 순서: IP 횟수(429) → 하루 전체 상한(503) → 같은 주소 60초(429). 앞의 둘은 Redis, 마지막은 DB가 센다.
+        limiter.countRequest(clientIp)
+        limiter.reserveDailySlot()
+        try {
+            return send(email)
+        } catch (e: Exception) {
+            // 메일이 나가지 않았으므로 하루 전체 수에서 뺀다.
+            limiter.releaseDailySlot()
+            throw e
+        }
+    }
+
+    private fun send(email: String): IssuedVerification {
         val code = Secrets.randomCode()
         val verification = transaction.execute {
             lockEmail(email)
