@@ -36,7 +36,8 @@ class MailRateLimiter(
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
     private val ipScript = DefaultRedisScript(IP_SCRIPT, Long::class.java)
-    private val dailyScript = DefaultRedisScript(DAILY_SCRIPT, Long::class.java)
+    private val reserveScript = DefaultRedisScript(RESERVE_SCRIPT, Long::class.java)
+    private val releaseScript = DefaultRedisScript(RELEASE_SCRIPT, Long::class.java)
 
     /** 같은 IP의 요청을 한 번 센다. 1분이나 하루 한도를 넘으면 세지 않고 429를 던진다. */
     fun countRequest(ip: String) {
@@ -54,10 +55,14 @@ class MailRateLimiter(
         }
     }
 
-    /** 오늘 보낼 메일 한 통의 자리를 잡는다. 하루 상한에 닿았으면 503을 던진다. 메일이 나가지 않으면 [releaseDailySlot]으로 돌려준다. */
-    fun reserveDailySlot() {
+    /**
+     * 오늘 보낼 메일 한 통의 자리를 잡는다. 하루 상한에 닿았으면 503을 던진다.
+     * 돌려받은 값은 메일이 나가지 않았을 때 [releaseDailySlot]에 넘긴다.
+     */
+    fun reserveDailySlot(): DailySlot {
         val limit = properties.mailLimit.dailyTotal
-        val count = redis.execute(dailyScript, listOf(dailyKey()), limit.toString(), DAY_KEY_TTL.seconds.toString())
+        val key = dailyKey()
+        val count = redis.execute(reserveScript, listOf(key), limit.toString(), DAY_KEY_TTL.seconds.toString())
         if (count == -1L) {
             meters.counter(REJECTED, "reason", "daily").increment()
             // 운영 알림에 쓰는 줄이다. 막힌 요청마다 남기면 로그가 넘치므로 하루에 한 번만 남긴다.
@@ -66,16 +71,25 @@ class MailRateLimiter(
             }
             throw ApiException(ErrorCode.COMMON_SERVICE_UNAVAILABLE)
         }
+        // 상한에 닿으면 그날은 아무도 가입하지 못한다. 닿기 전에 알아챌 수 있게 80%에서 한 번 알린다.
+        if (count == warnAt(limit)) log.warn("인증 메일 하루 발송량이 상한의 80%를 넘었습니다: {}/{}통, 날짜={}", count, limit, today())
+        return DailySlot(key)
     }
 
     /** 자리를 잡았지만 메일이 나가지 않았을 때 돌려준다. 실패해도 요청의 원래 오류를 가리지 않는다. */
-    fun releaseDailySlot() {
+    fun releaseDailySlot(slot: DailySlot) {
         try {
-            redis.opsForValue().decrement(dailyKey())
+            // 자리를 잡은 날의 키에서만 뺀다. 자정을 넘겨도 다음 날 숫자를 건드리지 않는다.
+            redis.execute(releaseScript, listOf(slot.key))
         } catch (e: Exception) {
             log.warn("인증 메일 하루 발송 수를 되돌리지 못했습니다: {}", e.javaClass.simpleName)
         }
     }
+
+    /** 하루 전체 수에 잡아 둔 자리 하나. 어느 날짜 키에 잡았는지 기억한다. */
+    class DailySlot internal constructor(internal val key: String)
+
+    private fun warnAt(limit: Int): Long = (limit * 8L + 9) / 10
 
     private fun dailyKey() = "auth:mail:total:d:${today()}"
 
@@ -98,12 +112,19 @@ class MailRateLimiter(
             return 1
         """
 
-        const val DAILY_SCRIPT = """
+        const val RESERVE_SCRIPT = """
             local count = tonumber(redis.call('GET', KEYS[1]) or '0')
             if count >= tonumber(ARGV[1]) then return -1 end
             count = redis.call('INCR', KEYS[1])
             if count == 1 then redis.call('EXPIRE', KEYS[1], ARGV[2]) end
             return count
+        """
+
+        /** 키가 있고 0보다 클 때만 뺀다. 없는 키를 빼면 만료 시간 없는 -1 키가 생긴다. */
+        const val RELEASE_SCRIPT = """
+            local count = tonumber(redis.call('GET', KEYS[1]) or '0')
+            if count > 0 then return redis.call('DECR', KEYS[1]) end
+            return 0
         """
     }
 }

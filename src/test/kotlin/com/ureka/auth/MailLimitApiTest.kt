@@ -1,9 +1,11 @@
 package com.ureka.auth
 
+import com.ureka.auth.email.MailRateLimiter
 import com.ureka.auth.support.ApiResult
 import com.ureka.auth.support.IntegrationTest
 import io.micrometer.core.instrument.MeterRegistry
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.test.context.TestPropertySource
@@ -23,6 +25,7 @@ import java.time.Duration
 )
 class MailLimitApiTest : IntegrationTest() {
     @Autowired private lateinit var meters: MeterRegistry
+    @Autowired private lateinit var limiter: MailRateLimiter
 
     private var seq = 0
 
@@ -133,5 +136,33 @@ class MailLimitApiTest : IntegrationTest() {
         val before = rejected("daily")
         repeat(9) { n -> issue("198.51.100.$n") }
         assertEquals(before + 2, rejected("daily"))
+    }
+
+    // ---- Redis 키 정리 ----
+
+    @Test
+    fun `세는 키에는 모두 만료 시간이 있어 Redis에 쌓이지 않는다`() {
+        issue("203.0.113.7")
+        val keys = redis.keys("auth:mail:*")
+        // IP 1분, IP 하루, 전체 하루
+        assertEquals(3, keys.size)
+        keys.forEach { key -> assertTrue(redis.getExpire(key) > 0, "만료 시간 없음: $key") }
+    }
+
+    @Test
+    fun `자정을 넘겨 자리를 돌려줘도 다음 날 숫자를 건드리지 않는다`() {
+        val slot = limiter.reserveDailySlot()
+        clock.advance(Duration.ofDays(1))
+        limiter.releaseDailySlot(slot)
+        // 전날 키는 0으로 돌아가고, 새 날짜 키는 생기지 않는다.
+        assertEquals(listOf("0"), redis.keys("auth:mail:total:d:*").map { redis.opsForValue().get(it) })
+    }
+
+    @Test
+    fun `없는 자리를 돌려줘도 음수 키가 생기지 않는다`() {
+        val slot = limiter.reserveDailySlot()
+        limiter.releaseDailySlot(slot)
+        limiter.releaseDailySlot(slot)
+        assertEquals(listOf("0"), redis.keys("auth:mail:total:d:*").map { redis.opsForValue().get(it) })
     }
 }

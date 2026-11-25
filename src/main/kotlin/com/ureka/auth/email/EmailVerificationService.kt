@@ -40,12 +40,12 @@ class EmailVerificationService(
 
         // 막기 순서: IP 횟수(429) → 하루 전체 상한(503) → 같은 주소 60초(429). 앞의 둘은 Redis, 마지막은 DB가 센다.
         limiter.countRequest(clientIp)
-        limiter.reserveDailySlot()
+        val slot = limiter.reserveDailySlot()
         try {
             return send(email)
         } catch (e: Exception) {
             // 메일이 나가지 않았으므로 하루 전체 수에서 뺀다.
-            limiter.releaseDailySlot()
+            limiter.releaseDailySlot(slot)
             throw e
         }
     }
