@@ -71,7 +71,7 @@ class MailRateLimiter(
             }
             throw ApiException(ErrorCode.COMMON_SERVICE_UNAVAILABLE)
         }
-        // 상한에 닿으면 그날은 아무도 가입하지 못한다. 닿기 전에 알아챌 수 있게 80%에서 한 번 알린다.
+        // 상한에 닿으면 그날은 아무도 가입하지 못한다. 닿기 전에 알아챌 수 있게 80%에 닿을 때 알린다. 자리를 돌려준 뒤 다시 닿으면 또 알린다.
         if (count == warnAt(limit)) log.warn("인증 메일 하루 발송량이 상한의 80%를 넘었습니다: {}/{}통, 날짜={}", count, limit, today())
         return DailySlot(key)
     }
