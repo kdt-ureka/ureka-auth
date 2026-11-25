@@ -1,6 +1,10 @@
 server:
   port: ${SERVER_PORT:8080}
   shutdown: graceful
+  # 프록시(ALB, Traefik, nginx) 뒤에서 실제 요청자 IP를 얻는다. Tomcat이 X-Forwarded-For를 오른쪽부터 읽으며
+  # 사설 주소(프록시, 파드)를 건너뛰고 처음 나오는 주소를 remoteAddr로 넣는다. 요청자가 앞쪽에 꾸며 넣은 값은 쓰지 않는다.
+  # 인증 메일 IP 제한(auth#32)이 이 값을 쓴다.
+  forward-headers-strategy: native
 spring.lifecycle.timeout-per-shutdown-phase: 20s
 
 spring:
@@ -111,3 +115,8 @@ ureka:
       secret-key: ${TURNSTILE_SECRET_KEY:}
       allowed-hostnames: ${TURNSTILE_ALLOWED_HOSTNAMES:ureka.magonjal.com}
       timeout: 3s
+    # 인증 메일 발송 제한 (auth#32, auth#33). Redis에 센다. 넘으면 IP 한도는 429, 하루 전체 상한은 503.
+    mail-limit:
+      ip-per-minute: ${MAIL_LIMIT_IP_PER_MINUTE:10}
+      ip-per-day: ${MAIL_LIMIT_IP_PER_DAY:100}
+      daily-total: ${MAIL_LIMIT_DAILY_TOTAL:1000}

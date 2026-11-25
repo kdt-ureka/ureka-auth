@@ -2,6 +2,7 @@ package com.ureka.auth.email
 
 import com.ureka.auth.token.TurnstileVerifier
 import com.ureka.common.ApiResponse
+import jakarta.servlet.http.HttpServletRequest
 import org.springframework.http.HttpStatus
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
@@ -26,10 +27,11 @@ class EmailVerificationController(
 ) {
     @PostMapping
     @ResponseStatus(HttpStatus.ACCEPTED)
-    fun issue(@RequestBody request: IssueRequest): ApiResponse<IssuedVerification> {
+    fun issue(@RequestBody request: IssueRequest, http: HttpServletRequest): ApiResponse<IssuedVerification> {
         // 봇 가드: 메일을 보내기 전에 사람인지 확인한다. 회원 대량 생성과 메일 남용을 막는다
         turnstile.requirePassed(request.turnstileToken)
-        return ApiResponse(service.issue(request.email))
+        // remoteAddr: 프록시(ALB, nginx) 뒤에서는 Tomcat이 X-Forwarded-For로 실제 요청자 IP를 넣어 준다 (application.yml server.forward-headers-strategy)
+        return ApiResponse(service.issue(request.email, http.remoteAddr))
     }
 
     @PostMapping("/{verificationId}/confirmation")

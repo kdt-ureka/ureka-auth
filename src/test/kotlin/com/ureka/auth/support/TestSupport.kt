@@ -174,6 +174,7 @@ abstract class IntegrationTest {
         cookie: String? = null,
         authorization: String? = null,
         requestId: String? = null,
+        forwardedFor: String? = null,
     ): ApiResult {
         val builder = HttpRequest.newBuilder(URI("http://127.0.0.1:$port/api/auth/v1$path"))
             .method(method, body?.let { HttpRequest.BodyPublishers.ofString(it) } ?: HttpRequest.BodyPublishers.noBody())
@@ -182,6 +183,8 @@ abstract class IntegrationTest {
         authorization?.let { builder.header("Authorization", it) }
         cookie?.let { builder.header("Cookie", it) }
         requestId?.let { builder.header("X-Request-Id", it) }
+        // 프록시(ALB, nginx)가 붙여 주는 헤더. 테스트 요청은 127.0.0.1에서 나가므로 이 값이 요청한 IP가 된다.
+        forwardedFor?.let { builder.header("X-Forwarded-For", it) }
         val response = client.send(builder.build(), HttpResponse.BodyHandlers.ofString())
         val parsed = if (response.body().isBlank()) json.readTree("{}") else json.readTree(response.body())
         return ApiResult(response.statusCode(), parsed, response.headers().map())
@@ -230,7 +233,7 @@ abstract class IntegrationTest {
     protected fun requestCode(email: String): String =
         call("POST", "/email-verifications", """{"email":"$email"}""").body.path("data").path("verificationId").asText()
 
-    protected fun proofFor(email: String): String {
+    protected open fun proofFor(email: String): String {
         val id = requestCode(email)
         return call("POST", "/email-verifications/$id/confirmation", """{"code":"${mail.lastCode()}"}""")
             .body.path("data").path("emailVerificationToken").asText()

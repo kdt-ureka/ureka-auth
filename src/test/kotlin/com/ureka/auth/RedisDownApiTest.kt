@@ -8,10 +8,12 @@ import com.ureka.auth.support.PASSWORD
 import com.ureka.auth.support.Upstreams
 import com.ureka.auth.support.signupBody
 import com.ureka.auth.token.JwtService
+import com.ureka.common.Secrets
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.test.context.TestPropertySource
+import java.sql.Timestamp
 import java.util.UUID
 
 /** 닫힌 포트를 쓰는 별도 컨텍스트라 다른 테스트의 Redis에 영향을 주지 않는다. */
@@ -21,6 +23,18 @@ class RedisDownApiTest : IntegrationTest() {
 
     override fun resetRedis() = Unit
 
+    /** 인증 메일 발송은 Redis에 횟수를 세므로 여기서는 쓸 수 없다. 이미 인증을 마친 기록을 DB에 직접 넣는다. */
+    override fun proofFor(email: String): String {
+        val proof = "redis-down-proof-${UUID.randomUUID()}"
+        val now = Timestamp.from(clock.instant())
+        jdbc.update(
+            "insert into auth.email_verifications (verification_id, email, code_digest, created_at, expires_at, proof_token_hash, status, verified_at) " +
+                "values (gen_random_uuid(), ?, 'unused', ?, ?, ?, 'VERIFIED', ?)",
+            email, now, Timestamp.from(clock.instant().plusSeconds(300)), Secrets.sha256(proof), now,
+        )
+        return proof
+    }
+
     private fun assertUnavailable(r: ApiResult) {
         assertEquals(503, r.status)
         assertEquals("COMMON_SERVICE_UNAVAILABLE", r.errorCode())
@@ -28,6 +42,14 @@ class RedisDownApiTest : IntegrationTest() {
     }
 
     private fun count(sql: String) = jdbc.queryForObject(sql, Int::class.java)
+
+    @Test
+    fun `Redis가 죽으면 인증 메일은 503이고 보내지 않는다`() {
+        // 횟수를 셀 수 없으면 제한 없이 보내는 대신 멈춘다. 가입도 어차피 Redis가 필요하다.
+        assertUnavailable(call("POST", "/email-verifications", """{"email":"a@example.com"}"""))
+        assertEquals(0, mail.sent.size)
+        assertEquals(0, count("select count(*) from auth.email_verifications"))
+    }
 
     @Test
     fun `가입 중 Redis가 죽으면 503이고 계정과 증명 소비를 되돌린다`() {

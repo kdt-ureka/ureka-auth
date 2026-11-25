@@ -1,5 +1,6 @@
 package com.ureka.auth
 
+import com.ureka.auth.config.AuthProperties
 import com.ureka.auth.support.IntegrationTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -11,6 +12,19 @@ import java.time.Duration
 
 class EmailVerificationApiTest : IntegrationTest() {
     @Autowired private lateinit var mailSender: JavaMailSenderImpl
+    @Autowired private lateinit var properties: AuthProperties
+
+    @Test
+    fun `발송 제한 기본값은 같은 IP 1분 10번, 하루 100번, 하루 전체 1000통이다`() {
+        assertEquals(AuthProperties.MailLimit(ipPerMinute = 10, ipPerDay = 100, dailyTotal = 1000), properties.mailLimit)
+    }
+
+    @Test
+    fun `기본값에서 같은 IP의 10번째까지 나가고 11번째는 429다`() {
+        repeat(10) { n -> assertEquals(202, call("POST", "/email-verifications", """{"email":"u$n@example.com"}""").status) }
+        assertEquals(429, call("POST", "/email-verifications", """{"email":"u10@example.com"}""").status)
+        assertEquals(10, mail.sent.size)
+    }
 
     private fun confirm(id: String, code: String) =
         call("POST", "/email-verifications/$id/confirmation", """{"code":"$code"}""")
