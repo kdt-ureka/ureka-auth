@@ -58,6 +58,18 @@ API 문서는 `API_DOCS_ENABLED=true`일 때 열립니다. 기준 화면은 API 
 
 진행 기록은 `docs/PROGRESS.md`, 구현 계획은 `docs/plans`에 있습니다.
 
+## 로그
+
+로그는 stdout에 JSON 한 줄씩 남깁니다. 칸 이름과 넣지 않는 값은 ureka-docs `guides/로그-기준.md`를 따릅니다.
+
+```json
+{"timestamp":"2026-11-27T13:04:59.036Z","level":"INFO","service":"ureka-auth","requestId":"req_58239c17-5219-4424-a09a-85dc46565d50","message":"요청 처리","logger":"com.ureka.common.RequestIdFilter","method":"POST","path":"/api/auth/v1/email-verifications","status":202,"durationMs":4}
+```
+
+- 요청이 끝나면 한 줄을 남깁니다. `path`는 실제 경로가 아니라 경로 틀입니다. 헬스체크(`/healthz`, `/readyz`, `/actuator/*`)는 남기지 않습니다.
+- 예외는 종류와 코드 위치만 남기고 문구는 남기지 않습니다. DB 오류 문구에 입력값이 섞여 나오기 때문입니다.
+- 로컬에서 읽기 좋게 보려면 `jq`에 넘깁니다. 예: `./gradlew bootRun | jq -R 'fromjson? // .'`
+
 ## 협업 및 배포 원칙
 
 ### 선택형 JVM 지표 수집

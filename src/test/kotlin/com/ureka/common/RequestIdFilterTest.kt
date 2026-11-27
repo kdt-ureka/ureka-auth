@@ -1,13 +1,20 @@
 package com.ureka.common
 
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
 import jakarta.servlet.FilterChain
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
+import org.slf4j.LoggerFactory
+import org.slf4j.MDC
 import org.springframework.mock.web.MockHttpServletRequest
 import org.springframework.mock.web.MockHttpServletResponse
 
@@ -63,7 +70,29 @@ class RequestIdFilterTest {
 
     @Test
     fun `요청이 끝나면 값을 지운다`() {
+        MDC.put(ACTOR_ID_KEY, "someone")
         run("req_001")
+        assertNull(currentRequestId())
+        assertNull(MDC.get(ACTOR_ID_KEY))
+    }
+
+    @Test
+    fun `예외가 밖으로 나가는 요청은 500으로 남기고 예외는 그대로 올린다`() {
+        val logger = LoggerFactory.getLogger(RequestIdFilter::class.java) as Logger
+        val appender = ListAppender<ILoggingEvent>().apply { start() }
+        logger.addAppender(appender)
+        try {
+            assertThrows(IllegalStateException::class.java) {
+                RequestIdFilter().doFilter(MockHttpServletRequest("GET", "/api/auth/v1/terms"), MockHttpServletResponse(), FilterChain { _, _ -> error("boom") })
+            }
+        } finally {
+            logger.detachAppender(appender)
+        }
+        val pairs = appender.list.single().keyValuePairs.associate { it.key to it.value }
+        assertEquals(500, pairs["status"])
+        assertEquals("GET", pairs["method"])
+        // 컨트롤러까지 가지 않아 경로 틀이 없다. 실제 경로를 대신 넣지 않는다.
+        assertFalse(pairs.containsKey("path"))
         assertNull(currentRequestId())
     }
 }

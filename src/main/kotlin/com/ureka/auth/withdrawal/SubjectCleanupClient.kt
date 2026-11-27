@@ -4,6 +4,8 @@ import com.ureka.auth.config.AuthProperties
 import com.ureka.common.INTERNAL_TOKEN_HEADER
 import com.ureka.common.REQUEST_ID_HEADER
 import com.ureka.common.SecurityProperties
+import com.ureka.common.currentRequestId
+import com.ureka.common.newRequestId
 import org.slf4j.LoggerFactory
 import org.springframework.http.MediaType
 import org.springframework.http.client.JdkClientHttpRequestFactory
@@ -38,7 +40,7 @@ class SubjectCleanupClient(properties: AuthProperties, security: SecurityPropert
         val error = try {
             val status = rest.put().uri("$baseUrl/internal/v1/subject-cleanups/{id}", requestId)
                 .contentType(MediaType.APPLICATION_JSON)
-                .header(REQUEST_ID_HEADER, "req_${UUID.randomUUID()}")
+                .header(REQUEST_ID_HEADER, currentRequestId() ?: newRequestId())
                 .body(body)
                 .retrieve().toBodilessEntity().statusCode
             // 계약에서 정리 완료는 204뿐이다. 202 같은 "접수만 함"을 완료로 보면 데이터가 남은 채 계정이 지워진다.

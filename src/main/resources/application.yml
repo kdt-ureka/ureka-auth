@@ -53,6 +53,15 @@ spring:
     deserialization:
       fail-on-unknown-properties: true
 
+# 로그는 stdout에 JSON 한 줄씩 남긴다. 칸은 ureka-docs guides/로그-기준.md를 따른다.
+logging:
+  structured:
+    format:
+      console: com.ureka.common.JsonLogFormatter
+  level:
+    # DB 오류 문구를 그대로 찍는 로거다. 중복 오류면 "Key (email)=(값)"처럼 입력값이 나온다. 오류 자체는 예외로 올라와 따로 남는다.
+    org.hibernate.engine.jdbc.spi.SqlExceptionHelper: "OFF"
+
 springdoc:
   # 운영에는 켜지 않는다. 로컬과 dev에서 API_DOCS_ENABLED=true로 켠다.
   api-docs:

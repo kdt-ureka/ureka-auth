@@ -2,8 +2,12 @@ package com.ureka.auth.withdrawal
 
 import com.ureka.auth.config.AuthProperties
 import com.ureka.auth.token.TokenService
+import com.ureka.common.REQUEST_ID_KEY
+import com.ureka.common.currentRequestId
+import com.ureka.common.newRequestId
 import jakarta.annotation.PreDestroy
 import org.slf4j.LoggerFactory
+import org.slf4j.MDC
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
@@ -42,23 +46,28 @@ class WithdrawalWorker(
 
     @Scheduled(fixedDelayString = "\${ureka.auth.withdrawal.poll-interval:5s}")
     fun scheduled() {
-        if (settings.workerEnabled) runSafely()
+        if (settings.workerEnabled) runSafely(newRequestId())
     }
 
-    /** 접수 직후 기다리지 않고 한 번 돌린다. 요청 스레드는 붙잡지 않는다. */
+    /** 접수 직후 기다리지 않고 한 번 돌린다. 요청 스레드는 붙잡지 않는다. 탈퇴 요청의 ID를 이어 써서 다음 서비스 로그와 이어지게 한다. */
     fun kick() {
-        if (settings.workerEnabled) executor.execute(::runSafely)
+        val requestId = currentRequestId() ?: newRequestId()
+        if (settings.workerEnabled) executor.execute { runSafely(requestId) }
     }
 
     @PreDestroy
     fun stop() = executor.shutdown()
 
-    private fun runSafely() {
+    /** 요청 밖에서 도는 작업이라 실행 한 번에 요청 ID 하나를 쓴다. 이 실행의 로그와 내부 호출이 같은 ID로 묶인다. */
+    private fun runSafely(requestId: String) {
+        MDC.put(REQUEST_ID_KEY, requestId)
         try {
             runOnce()
         } catch (e: RuntimeException) {
             // DB나 Redis가 잠깐 안 되는 경우다. 장부가 남아 있으니 다음 주기에 이어서 한다.
             log.warn("탈퇴 정리 작업 실패: {}", e.javaClass.simpleName)
+        } finally {
+            MDC.remove(REQUEST_ID_KEY)
         }
     }
 
