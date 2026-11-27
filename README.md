@@ -55,6 +55,7 @@ API 문서는 `API_DOCS_ENABLED=true`일 때 열립니다. 기준 화면은 API 
 | `OPS_SERVICE_URL` | 비워 두면 탈퇴 정리 대상에서 ops를 뺀다. ops에 정리 요청을 받는 API가 생기면 채운다 |
 | `INTERNAL_SERVICE_TOKEN` | chat, content의 `/internal` 호출에 싣는 토큰. 비어 있으면 정리 요청이 거부되어 탈퇴가 끝나지 않고 재시도만 반복 |
 | `API_DOCS_ENABLED` | API 문서 공개 여부 |
+| `LOG_FORMAT` | 로그 형식. 비우면 JSON. 로컬에서만 `text`를 씁니다([로그](#로그)) |
 
 진행 기록은 `docs/PROGRESS.md`, 구현 계획은 `docs/plans`에 있습니다.
 
@@ -68,7 +69,23 @@ API 문서는 `API_DOCS_ENABLED=true`일 때 열립니다. 기준 화면은 API 
 
 - 요청이 끝나면 한 줄을 남깁니다. `path`는 실제 경로가 아니라 경로 틀입니다. 헬스체크(`/healthz`, `/readyz`, `/actuator/*`)는 남기지 않습니다.
 - 예외는 종류와 코드 위치만 남기고 문구는 남기지 않습니다. DB 오류 문구에 입력값이 섞여 나오기 때문입니다.
-- 로컬에서 읽기 좋게 보려면 `jq`에 넘깁니다. 예: `./gradlew bootRun | jq -R 'fromjson? // .'`
+
+### 로컬에서 텍스트 로그로 보기
+
+JSON 로그에는 예외 문구가 없어서, 로컬에서 오류 원인을 찾기 어려울 때가 있습니다. 그럴 때만 `LOG_FORMAT=text`를 붙여 띄우면 예전처럼 사람이 읽는 텍스트 로그가 나옵니다. 예외 문구와 스택이 그대로 보이고, 줄마다 요청 ID도 `[req_…]`로 붙습니다.
+
+```bash
+LOG_FORMAT=text ./gradlew bootRun
+```
+
+| `LOG_FORMAT` | 로그 |
+|---|---|
+| 없음 또는 `json` | JSON 한 줄 (기본값. 배포 환경과 같음) |
+| `text` | 텍스트. 예외 문구가 그대로 나옴 |
+| 그 밖의 값 | 서비스가 뜨지 않음 |
+
+- **dev·prod 배포 설정에는 `LOG_FORMAT=text`를 넣지 않습니다.** 예외 문구에 섞인 입력값이 CloudWatch에 남고, JSON이 아니라서 요청 ID로 검색되지 않습니다.
+- 변경이 적용됐는지 확인할 때는 변수 없이 띄웁니다. 그때 나오는 JSON이 배포 환경과 같은 모양입니다.
 
 ## 협업 및 배포 원칙
 
