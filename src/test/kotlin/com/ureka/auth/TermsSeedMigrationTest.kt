@@ -46,6 +46,23 @@ class TermsSeedMigrationTest {
     @Test
     fun `다시 migrate 해도 중복되지 않는다`() {
         Flyway.configure().dataSource(url, "postgres", "").schemas("auth").load().migrate()
-        assertEquals(listOf(listOf("4")), query("select count(*) from auth.term_versions"))
+        assertEquals(listOf(listOf("7")), query("select count(*) from auth.term_versions"))
+    }
+
+    @Test
+    fun `2판은 서비스·개인정보·마케팅 본문을 채우고 제목·필수 여부와 변경 안내는 그대로 둔다`() {
+        val rows = query(
+            "select v2.term_code, v2.title = v1.title, v2.required = v1.required, v2.body <> '본문 확정 전', v2.change_summary is null " +
+                "from auth.term_versions v2 join auth.term_versions v1 on v1.term_code = v2.term_code and v1.version = '1' " +
+                "where v2.version = '2' order by v2.term_code",
+        )
+        assertEquals(
+            listOf(
+                listOf("marketing", "t", "t", "t", "t"),
+                listOf("privacy", "t", "t", "t", "t"),
+                listOf("service", "t", "t", "t", "t"),
+            ),
+            rows,
+        )
     }
 }
