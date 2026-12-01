@@ -12,6 +12,11 @@ import com.ureka.auth.support.Upstreams
 import com.ureka.auth.support.refreshCookie
 import com.ureka.auth.support.signupBody
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotEquals
+import java.net.http.HttpResponse
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.URI
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -19,6 +24,7 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.slf4j.LoggerFactory
 import org.slf4j.MDC
 import org.springframework.boot.test.system.CapturedOutput
+import org.springframework.boot.test.web.server.LocalServerPort
 import org.springframework.boot.test.system.OutputCaptureExtension
 import java.util.UUID
 
@@ -52,11 +58,19 @@ class LogOutputApiTest : IntegrationTest() {
         }
     }
 
+    @LocalServerPort private var serverPort: Int = 0
+
+    /** 서버가 이 요청에 붙인 요청 ID다. */
+    private fun issued(result: ApiResult): String = result.header("X-Request-Id")!!
+
     @Test
     fun `요청이 끝나면 요청 ID, 메서드, 경로 틀, 상태 코드, 걸린 시간을 한 줄로 남긴다`(output: CapturedOutput) {
-        val r = call("POST", "/login", """{"loginId":"nobody","password":"abcde12345"}""", requestId = "req_log_login")
+        val from = output.all.length
+        val r = call("POST", "/login", """{"loginId":"nobody","password":"abcde12345"}""", requestId = "req_from_outside")
         assertEquals(401, r.status)
-        val line = requestLine(output, "req_log_login")
+        // 바깥에서 보낸 요청 ID는 쓰지 않는다. 서버가 만든 값이 응답 헤더와 로그에 같이 남는다.
+        assertFalse(output.all.substring(from).contains("req_from_outside"))
+        val line = requestLine(output, issued(r))
         assertEquals("INFO", line["level"].asText())
         assertEquals("POST", line["method"].asText())
         assertEquals("/api/auth/v1/login", line["path"].asText())
@@ -70,15 +84,16 @@ class LogOutputApiTest : IntegrationTest() {
     fun `경로의 값은 남기지 않고 경로 틀을 남긴다`(output: CapturedOutput) {
         val from = output.all.length
         val id = UUID.randomUUID().toString()
-        call("POST", "/email-verifications/$id/confirmation", """{"code":"123456"}""", requestId = "req_log_template")
-        assertEquals("/api/auth/v1/email-verifications/{verificationId}/confirmation", requestLine(output, "req_log_template")["path"].asText())
+        val r = call("POST", "/email-verifications/$id/confirmation", """{"code":"123456"}""")
+        assertEquals("/api/auth/v1/email-verifications/{verificationId}/confirmation", requestLine(output, issued(r))["path"].asText())
         assertFalse(output.all.substring(from).contains(id))
     }
 
     @Test
     fun `보안 필터가 거절한 요청도 경로 틀과 401을 남긴다`(output: CapturedOutput) {
-        assertEquals(401, call("GET", "/users/me", requestId = "req_log_denied").status)
-        val line = requestLine(output, "req_log_denied")
+        val r = call("GET", "/users/me")
+        assertEquals(401, r.status)
+        val line = requestLine(output, issued(r))
         assertEquals("/api/auth/v1/users/me", line["path"].asText())
         assertEquals(401, line["status"].asInt())
     }
@@ -88,10 +103,11 @@ class LogOutputApiTest : IntegrationTest() {
         val token = access(call("POST", "/users", signupBody(proofFor("a@example.com"))))
         val from = output.all.length
         // 토큰이 없으면 보안 필터가 먼저 401로 막고, 있으면 404다. 어느 쪽이든 누가 친 경로와 쿼리는 남지 않는다.
-        assertEquals(401, call("GET", "/nope/leak-path-marker?token=leak-query-marker", requestId = "req_log_missing_401").status)
-        assertEquals(404, call("GET", "/nope/leak-path-marker?token=leak-query-marker", bearer = token, requestId = "req_log_missing_404").status)
-        listOf("req_log_missing_401" to 401, "req_log_missing_404" to 404).forEach { (id, status) ->
-            val line = requestLine(output, id)
+        val denied = call("GET", "/nope/leak-path-marker?token=leak-query-marker")
+        val missing = call("GET", "/nope/leak-path-marker?token=leak-query-marker", bearer = token)
+        listOf(denied to 401, missing to 404).forEach { (r, status) ->
+            assertEquals(status, r.status)
+            val line = requestLine(output, issued(r))
             assertFalse(line.has("path"))
             assertEquals(status, line["status"].asInt())
         }
@@ -111,12 +127,11 @@ class LogOutputApiTest : IntegrationTest() {
     fun `로그인한 요청에는 actorId가 남고 다음 요청으로 새지 않는다`(output: CapturedOutput) {
         val joined = call("POST", "/users", signupBody(proofFor("a@example.com")))
         val actorId = jdbc.queryForObject("select actor_id::text from auth.actors where kind = 'MEMBER'", String::class.java)!!
-        call("GET", "/users/me", bearer = access(joined), requestId = "req_log_actor")
-        assertEquals(actorId, requestLine(output, "req_log_actor")["actorId"].asText())
+        val me = call("GET", "/users/me", bearer = access(joined))
+        assertEquals(actorId, requestLine(output, issued(me))["actorId"].asText())
         // 같은 스레드가 다음 요청을 받아도 앞 요청의 주체가 남아 있으면 안 된다.
-        repeat(5) { n ->
-            call("GET", "/terms", requestId = "req_log_anon_$n")
-            assertFalse(requestLine(output, "req_log_anon_$n").has("actorId"))
+        repeat(5) {
+            assertFalse(requestLine(output, issued(call("GET", "/terms"))).has("actorId"))
         }
     }
 
@@ -181,6 +196,20 @@ class LogOutputApiTest : IntegrationTest() {
     @Test
     fun `DB 오류 문구를 그대로 찍는 로거는 꺼져 있다`() {
         assertFalse(LoggerFactory.getLogger("org.hibernate.engine.jdbc.spi.SqlExceptionHelper").isErrorEnabled)
+    }
+
+    @Test
+    fun `내부 토큰이 맞는 내부 경로 호출만 받은 요청 ID를 이어 쓴다`() {
+        fun send(path: String, token: String?): String {
+            val builder = HttpRequest.newBuilder(URI("http://127.0.0.1:$serverPort$path")).GET().header("X-Request-Id", "req_from_caller")
+            token?.let { builder.header("X-Internal-Token", it) }
+            return HttpClient.newHttpClient().send(builder.build(), HttpResponse.BodyHandlers.discarding()).headers().firstValue("X-Request-Id").orElseThrow()
+        }
+        // auth에는 /internal API가 없어 응답은 오류지만, 요청 ID를 정하는 것은 그보다 앞이다.
+        assertEquals("req_from_caller", send("/internal/v1/anything", "test-internal-token"))
+        assertNotEquals("req_from_caller", send("/internal/v1/anything", "wrong-token"))
+        assertNotEquals("req_from_caller", send("/internal/v1/anything", null))
+        assertNotEquals("req_from_caller", send("/api/auth/v1/terms", "test-internal-token"))
     }
 
     @Test

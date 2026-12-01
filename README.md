@@ -67,6 +67,7 @@ API 문서는 `API_DOCS_ENABLED=true`일 때 열립니다. 기준 화면은 API 
 {"timestamp":"2026-11-27T13:04:59.036Z","level":"INFO","service":"ureka-auth","requestId":"req_58239c17-5219-4424-a09a-85dc46565d50","message":"요청 처리","logger":"com.ureka.common.RequestIdFilter","method":"POST","path":"/api/auth/v1/email-verifications","status":202,"durationMs":4}
 ```
 
+- 요청 ID는 서버가 만듭니다. 바깥에서 보낸 `X-Request-Id`는 쓰지 않습니다. 서비스끼리의 호출(`/internal` 경로이고 `X-Internal-Token`이 맞음)만 받은 ID를 이어 씁니다. 응답 헤더 `X-Request-Id`와 `meta.requestId`에는 서버가 정한 값이 돌아갑니다.
 - 요청이 끝나면 한 줄을 남깁니다. `path`는 실제 경로가 아니라 경로 틀입니다. 헬스체크(`/healthz`, `/readyz`, `/actuator/*`)는 남기지 않습니다.
 - 예외는 종류와 코드 위치만 남기고 문구는 남기지 않습니다. DB 오류 문구에 입력값이 섞여 나오기 때문입니다.
 - 추가 칸은 `method`, `path`, `status`, `durationMs`만 실립니다. 새 칸이 필요하면 `JsonLogFormatter`의 허용 목록에 더합니다.

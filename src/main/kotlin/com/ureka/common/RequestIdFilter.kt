@@ -9,6 +9,7 @@ import org.springframework.beans.factory.ObjectProvider
 import org.springframework.core.Ordered
 import org.springframework.core.annotation.Order
 import org.springframework.http.HttpHeaders
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher
 import org.springframework.web.filter.OncePerRequestFilter
 import org.springframework.web.servlet.HandlerMapping
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping
@@ -28,15 +29,22 @@ private val QUIET_PATHS = setOf("/healthz", "/readyz")
 private const val QUIET_PREFIX = "/actuator/"
 
 /**
- * 받은 요청 ID를 이어 쓰고, 없거나 로그와 헤더에 그대로 넣기 위험한 값이면 새로 만든다. 인증 응답이 캐시되지 않게도 한다.
- * 요청이 끝나면 로그 한 줄을 남긴다(ureka-docs `guides/로그-기준.md`).
+ * 요청 ID는 서버가 만든다. 바깥에서 보낸 값은 쓰지 않는다. 누구나 남의 ID와 같은 값을 보낼 수 있기 때문이다.
+ * 우리 서비스끼리의 호출(`/internal` 경로이고 내부 토큰이 맞음)만 받은 ID를 이어 쓴다. 그때도 로그와 헤더에 넣기 안전한 모양만 받는다.
+ * 인증 응답이 캐시되지 않게도 한다. 요청이 끝나면 로그 한 줄을 남긴다(ureka-docs `guides/로그-기준.md`).
  */
 @Order(Ordered.HIGHEST_PRECEDENCE)
-class RequestIdFilter(private val mappings: ObjectProvider<RequestMappingHandlerMapping>? = null) : OncePerRequestFilter() {
+class RequestIdFilter(
+    private val mappings: ObjectProvider<RequestMappingHandlerMapping>? = null,
+    private val security: SecurityProperties? = null,
+) : OncePerRequestFilter() {
     private val log = LoggerFactory.getLogger(javaClass)
 
+    // InternalTokenFilter와 같은 방식으로 경로를 맞춘다. 원문 URI 비교는 인코딩한 경로에 속는다.
+    private val internalPaths = PathPatternRequestMatcher.withDefaults().matcher("/internal/**")
+
     override fun doFilterInternal(request: HttpServletRequest, response: HttpServletResponse, chain: FilterChain) {
-        val requestId = request.getHeader(REQUEST_ID_HEADER)?.takeIf(SAFE_REQUEST_ID::matches) ?: newRequestId()
+        val requestId = inherited(request) ?: newRequestId()
         val startedAt = System.nanoTime()
         MDC.put(REQUEST_ID_KEY, requestId)
         response.setHeader(REQUEST_ID_HEADER, requestId)
@@ -53,6 +61,14 @@ class RequestIdFilter(private val mappings: ObjectProvider<RequestMappingHandler
             MDC.remove(ACTOR_ID_KEY)
             MDC.remove(REQUEST_ID_KEY)
         }
+    }
+
+    /** 검증된 내부 호출이 보낸 요청 ID다. 아니면 null이다. */
+    private fun inherited(request: HttpServletRequest): String? {
+        val expected = security?.internalToken?.takeIf { it.isNotBlank() } ?: return null
+        val actual = request.getHeader(INTERNAL_TOKEN_HEADER) ?: return null
+        if (!internalPaths.matches(request) || !Secrets.constantEquals(actual, expected)) return null
+        return request.getHeader(REQUEST_ID_HEADER)?.takeIf(SAFE_REQUEST_ID::matches)
     }
 
     private fun logRequest(request: HttpServletRequest, status: Int, startedAt: Long) {
