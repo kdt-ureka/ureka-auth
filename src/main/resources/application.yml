@@ -53,6 +53,19 @@ spring:
     deserialization:
       fail-on-unknown-properties: true
 
+# 로그는 stdout에 JSON 한 줄씩 남긴다. 칸은 ureka-docs guides/로그-기준.md를 따른다.
+# 로컬에서 오류 원인을 찾을 때만 LOG_FORMAT=text로 사람이 읽는 텍스트 로그를 켠다. 예외 문구가 그대로 나오므로 배포 환경에는 넣지 않는다.
+logging:
+  structured:
+    format:
+      console: ${ureka.log-format.${LOG_FORMAT:json}}
+  pattern:
+    # 텍스트 로그에도 요청 ID를 보여 준다. JSON 로그에는 영향이 없다.
+    correlation: "[%X{requestId:-}] "
+  level:
+    # DB 오류 문구를 그대로 찍는 로거다. 중복 오류면 "Key (email)=(값)"처럼 입력값이 나온다. 오류 자체는 예외로 올라와 따로 남는다.
+    org.hibernate.engine.jdbc.spi.SqlExceptionHelper: "OFF"
+
 springdoc:
   # 운영에는 켜지 않는다. 로컬과 dev에서 API_DOCS_ENABLED=true로 켠다.
   api-docs:
@@ -80,6 +93,10 @@ management:
         include: health
 
 ureka:
+  # LOG_FORMAT 값마다 쓸 로그 형식. text는 비워 두면 Spring 기본 텍스트 형식이 된다. 여기 없는 값이면 서비스가 뜨지 않는다.
+  log-format:
+    json: com.ureka.common.JsonLogFormatter
+    text: ""
   security:
     jwt-public-key: ${JWT_PUBLIC_KEY:}
     # 탈퇴 정리 요청을 보낼 때 chat, content의 /internal 호출에 싣는다. 비어 있으면 거부되어 정리가 끝나지 않고 재시도만 반복한다.

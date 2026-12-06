@@ -55,8 +55,41 @@ API 문서는 `API_DOCS_ENABLED=true`일 때 열립니다. 기준 화면은 API 
 | `OPS_SERVICE_URL` | 비워 두면 탈퇴 정리 대상에서 ops를 뺀다. ops에 정리 요청을 받는 API가 생기면 채운다 |
 | `INTERNAL_SERVICE_TOKEN` | chat, content의 `/internal` 호출에 싣는 토큰. 비어 있으면 정리 요청이 거부되어 탈퇴가 끝나지 않고 재시도만 반복 |
 | `API_DOCS_ENABLED` | API 문서 공개 여부 |
+| `LOG_FORMAT` | 로그 형식. 비우면 JSON. 로컬에서만 `text`를 씁니다([로그](#로그)) |
 
 진행 기록은 `docs/PROGRESS.md`, 구현 계획은 `docs/plans`에 있습니다.
+
+## 로그
+
+로그는 stdout에 JSON 한 줄씩 남깁니다. 칸 이름과 넣지 않는 값은 ureka-docs `guides/로그-기준.md`를 따릅니다.
+
+```json
+{"timestamp":"2026-11-27T13:04:59.036Z","level":"INFO","service":"ureka-auth","requestId":"req_58239c17-5219-4424-a09a-85dc46565d50","message":"요청 처리","logger":"com.ureka.common.RequestIdFilter","method":"POST","path":"/api/auth/v1/email-verifications","status":202,"durationMs":4}
+```
+
+- 요청 ID는 서버가 만듭니다. 바깥에서 보낸 `X-Request-Id`는 쓰지 않습니다. 서비스끼리의 호출(`/internal` 경로이고 `X-Internal-Token`이 맞음)만 받은 ID를 이어 씁니다. 응답 헤더 `X-Request-Id`와 `meta.requestId`에는 서버가 정한 값이 돌아갑니다.
+- 요청이 끝나면 한 줄을 남깁니다. `path`는 실제 경로가 아니라 경로 틀입니다. 헬스체크(`/healthz`, `/readyz`, `/actuator/*`)는 남기지 않습니다.
+- 예외는 종류와 코드 위치만 남기고 문구는 남기지 않습니다. DB 오류 문구에 입력값이 섞여 나오기 때문입니다.
+- 추가 칸은 `method`, `path`, `status`, `durationMs`만 실립니다. 새 칸이 필요하면 `JsonLogFormatter`의 허용 목록에 더합니다.
+- 문장과 값에 이메일, 토큰, `password=…` 같은 모양이 있으면 `[가림]`으로 바꿉니다. 모양으로 찾는 것이라 이름 없이 적힌 비밀번호나 인증 코드는 못 찾습니다. 그런 값은 처음부터 로그에 넘기지 않습니다.
+- 한 줄은 UTF-8 바이트로 16KiB를 넘지 않습니다. `message`는 4,000바이트, `error`는 8,000바이트, 나머지 칸은 256바이트에서 자르고 끝에 `…`를 붙입니다.
+
+### 로컬에서 텍스트 로그로 보기
+
+JSON 로그에는 예외 문구가 없어서, 로컬에서 오류 원인을 찾기 어려울 때가 있습니다. 그럴 때만 `LOG_FORMAT=text`를 붙여 띄우면 예전처럼 사람이 읽는 텍스트 로그가 나옵니다. 예외 문구와 스택이 그대로 보이고, 줄마다 요청 ID도 `[req_…]`로 붙습니다.
+
+```bash
+LOG_FORMAT=text ./gradlew bootRun
+```
+
+| `LOG_FORMAT` | 로그 |
+|---|---|
+| 없음 또는 `json` | JSON 한 줄 (기본값. 배포 환경과 같음) |
+| `text` | 텍스트. 예외 문구가 그대로 나옴 |
+| 그 밖의 값 | 서비스가 뜨지 않음 |
+
+- **dev·prod 배포 설정에는 `LOG_FORMAT=text`를 넣지 않습니다.** 예외 문구에 섞인 입력값이 CloudWatch에 남고, JSON이 아니라서 요청 ID로 검색되지 않습니다.
+- 변경이 적용됐는지 확인할 때는 변수 없이 띄웁니다. 그때 나오는 JSON이 배포 환경과 같은 모양입니다.
 
 ## 협업 및 배포 원칙
 

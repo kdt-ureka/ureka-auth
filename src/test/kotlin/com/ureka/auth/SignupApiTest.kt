@@ -12,11 +12,15 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.ExtendWith
+import org.springframework.boot.test.system.CapturedOutput
+import org.springframework.boot.test.system.OutputCaptureExtension
 import java.time.Duration
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
+@ExtendWith(OutputCaptureExtension::class)
 class SignupApiTest : IntegrationTest() {
     private fun signup(email: String = "a@example.com", nickname: String = "규진") =
         call("POST", "/users", signupBody(proofFor(email), email = email, nickname = nickname))
@@ -257,10 +261,13 @@ class SignupApiTest : IntegrationTest() {
     }
 
     @Test
-    fun `이메일 제약 충돌은 이메일이고 증명을 소비하지 않는다`() {
+    fun `이메일 제약 충돌은 이메일이고 증명을 소비하지 않는다`(output: CapturedOutput) {
+        val from = output.all.length
         val r = signupHittingConstraint("a@example.com", "다른이름", "a@example.com", "먼저온사람")
         assertEquals("AUTH_DUPLICATED_VALUE", r.errorCode())
         assertEquals("email", conflictField(r))
+        // DB는 중복 오류 문구에 "Key (email)=(값)"을 넣는다. 그 문구가 로그로 나가면 안 된다.
+        assertFalse(output.all.substring(from).contains("a@example.com"))
         assertEquals(0, jdbc.queryForObject("select count(*) from auth.email_verifications where consumed_at is not null", Int::class.java))
     }
 

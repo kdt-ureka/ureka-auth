@@ -6,6 +6,7 @@ import com.ureka.auth.support.refreshCookie
 import com.ureka.auth.support.signupBody
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -191,9 +192,11 @@ class AccountApiTest : IntegrationTest() {
     }
 
     @Test
-    fun `보낸 요청 ID를 응답 헤더와 meta에 그대로 쓴다`() {
-        val r = call("GET", "/terms", requestId = "req_from-gateway.1")
-        assertEquals("req_from-gateway.1", r.header("X-Request-Id"))
-        assertEquals("req_from-gateway.1", r.body.path("meta").path("requestId").asText())
+    fun `바깥에서 보낸 요청 ID는 쓰지 않고 서버가 만든 값을 응답 헤더와 meta에 쓴다`() {
+        val r = call("GET", "/terms", requestId = "req_from-outside.1")
+        val issued = r.header("X-Request-Id")!!
+        assertNotEquals("req_from-outside.1", issued)
+        assertTrue(issued.startsWith("req_"), issued)
+        assertEquals(issued, r.body.path("meta").path("requestId").asText())
     }
 }

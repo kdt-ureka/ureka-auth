@@ -4,6 +4,7 @@ import jakarta.servlet.FilterChain
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
 import org.slf4j.LoggerFactory
+import org.slf4j.MDC
 import org.springframework.dao.DataAccessException
 import org.springframework.http.HttpHeaders
 import org.springframework.http.MediaType
@@ -59,6 +60,8 @@ class AccessTokenFilter(
     private fun authenticate(token: String) {
         val actor = verifier.verify(token)
         if (actor.familyId != null && !revocation.isActive(actor.familyId)) throw ApiException(ErrorCode.AUTH_UNAUTHORIZED)
+        // 이 요청의 로그 줄에 누구의 요청인지 남긴다. 요청이 끝나면 RequestIdFilter가 지운다.
+        MDC.put(ACTOR_ID_KEY, actor.actorId.toString())
         SecurityContextHolder.getContext().authentication =
             UsernamePasswordAuthenticationToken.authenticated(actor, null, emptyList())
     }
