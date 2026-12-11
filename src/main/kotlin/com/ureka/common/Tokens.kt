@@ -37,6 +37,8 @@ object TokenClaims {
     const val ACTOR = "actor_id"
     const val FAMILY = "fid"
     const val ROLES = "roles"
+    /** 관리자 계정의 토큰에만 있다. ops가 "누가 했는지"로 기록한다. */
+    const val USERNAME = "username"
     const val TYPE = "typ"
     const val ACCESS = "access"
     const val GUEST = "guest"

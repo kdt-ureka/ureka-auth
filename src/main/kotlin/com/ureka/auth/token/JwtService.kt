@@ -45,10 +45,11 @@ class JwtService(
         requireMatchingKeys(properties.jwtPrivateKey, security.jwtPublicKey)
     }
 
-    fun issue(userId: UUID, actorId: UUID, roles: List<String>, familyId: UUID): Pair<String, Instant> {
+    fun issue(userId: UUID, actorId: UUID, roles: List<String>, familyId: UUID, adminUsername: String? = null): Pair<String, Instant> {
         val expiresAt = clock.instant().plus(properties.accessTokenTtl)
         val token = sign(userId, actorId, expiresAt) {
             it.claim(TokenClaims.TYPE, TokenClaims.ACCESS).claim(TokenClaims.FAMILY, familyId.toString()).claim(TokenClaims.ROLES, roles)
+                .apply { if (adminUsername != null) claim(TokenClaims.USERNAME, adminUsername) }
         }
         return token to expiresAt
     }
