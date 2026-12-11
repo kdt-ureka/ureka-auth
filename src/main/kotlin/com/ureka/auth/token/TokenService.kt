@@ -19,8 +19,8 @@ data class IssuedTokens(val accessToken: String, val expiresAt: Instant, val ref
     override fun toString() = "IssuedTokens(expiresAt=$expiresAt, refreshExpiresAt=$refreshExpiresAt, accessToken=***, refreshToken=***)"
 }
 
-/** 액세스 토큰에 싣는 회원 정보. 역할이 바뀌면 다음 발급부터 반영된다. */
-private data class Member(val actorId: UUID, val roles: List<String>)
+/** 액세스 토큰에 싣는 계정 정보. 역할이 바뀌면 다음 발급부터 반영된다. adminUsername은 관리자 계정만 있다. */
+private data class Member(val actorId: UUID, val roles: List<String>, val adminUsername: String?)
 
 @Service
 class TokenService(
@@ -33,7 +33,7 @@ class TokenService(
     private val clock: Clock,
 ) {
     fun login(userId: UUID): IssuedTokens {
-        val member = member(userId) ?: error("회원 actor가 없다")
+        val member = member(userId) ?: error("계정 actor가 없다")
         val familyId = Secrets.uuidV7()
         val absolute = clock.instant().plus(properties.refreshAbsoluteTtl)
         // 절대 만료 직전에 받은 액세스 토큰도 끝까지 쓸 수 있게 계열 키를 그만큼 더 남긴다.
@@ -93,12 +93,14 @@ class TokenService(
     }
 
     private fun member(userId: UUID): Member? {
-        // 탈퇴를 접수한 계정(WITHDRAWING)에는 토큰을 새로 주지 않는다.
-        val actorId = jdbc.queryForList(
-            "select a.actor_id from auth.actors a join auth.accounts c on c.user_id = a.user_id where a.user_id = ? and c.status = 'ACTIVE'",
-            UUID::class.java, userId,
+        // 탈퇴를 접수한 계정(WITHDRAWING)과 꺼진 관리자 계정(DISABLED)에는 토큰을 새로 주지 않는다.
+        val (actorId, adminUsername) = jdbc.query(
+            "select a.actor_id, case when c.kind = 'ADMIN' then c.username end as admin_username " +
+                "from auth.actors a join auth.accounts c on c.user_id = a.user_id where a.user_id = ? and c.status = 'ACTIVE'",
+            { rs, _ -> rs.getObject("actor_id", UUID::class.java) to rs.getString("admin_username") }, userId,
         ).firstOrNull() ?: return null
-        return Member(actorId, jdbc.queryForList("select role from auth.user_roles where user_id = ? order by role", String::class.java, userId))
+        val roles = jdbc.queryForList("select role from auth.user_roles where user_id = ? order by role", String::class.java, userId)
+        return Member(actorId, roles, adminUsername)
     }
 
     private fun requireActive(familyId: UUID) {
@@ -117,7 +119,7 @@ class TokenService(
         val refreshExpiresAt = minOf(clock.instant().plus(properties.refreshIdleTtl), absolute)
         val refreshToken = Secrets.randomToken()
         store.save(refreshToken, StoredRefresh(familyId, userId, refreshExpiresAt, absolute))
-        val (accessToken, accessExpiresAt) = jwt.issue(userId, member.actorId, member.roles, familyId)
+        val (accessToken, accessExpiresAt) = jwt.issue(userId, member.actorId, member.roles, familyId, member.adminUsername)
         return IssuedTokens(accessToken, accessExpiresAt, refreshToken, refreshExpiresAt)
     }
 

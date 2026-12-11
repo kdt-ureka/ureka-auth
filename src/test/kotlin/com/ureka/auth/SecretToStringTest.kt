@@ -1,5 +1,12 @@
 package com.ureka.auth
 
+import com.ureka.auth.admin.AdminAccountView
+import com.ureka.auth.admin.AdminCreateRequest
+import com.ureka.auth.admin.AdminCreatedResponse
+import com.ureka.auth.admin.AdminLoginRequest
+import com.ureka.auth.admin.AdminLoginResponse
+import com.ureka.auth.admin.AdminPasswordRequest
+import com.ureka.auth.admin.AdminView
 import com.ureka.auth.account.AuthResponse
 import com.ureka.auth.account.LoginRequest
 import com.ureka.auth.account.SignupRequest
@@ -28,6 +35,11 @@ class SecretToStringTest {
             IssueRequest("a@example.com", secret),
             SignupProof(secret, at),
             TokenResponse(secret, at),
+            AdminLoginRequest("opsadmin01", secret),
+            AdminPasswordRequest(secret),
+            AdminCreateRequest("opsadmin01", "운영 담당", secret),
+            AdminLoginResponse(AdminView("id", "opsadmin01", "운영 담당", "ADMIN"), secret, at, false),
+            AdminCreatedResponse(AdminAccountView("id", "opsadmin01", "운영 담당", "ADMIN", "ACTIVE", at, null), secret),
             IssuedTokens(secret, at, secret, at),
             AuthResponse(UserView("id", "auser", "규진", "a@example.com"), secret, at, "/"),
             AuthProperties(

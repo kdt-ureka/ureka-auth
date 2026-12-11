@@ -20,7 +20,7 @@ class SecurityConfig {
         .urekaDefaults(filter, errors)
         .authorizeHttpRequests {
             it.requestMatchers(HttpMethod.POST, "/api/auth/v1/email-verifications", "/api/auth/v1/email-verifications/*/confirmation").permitAll()
-            it.requestMatchers(HttpMethod.POST, "/api/auth/v1/users", "/api/auth/v1/login", "/api/auth/v1/token/refresh", "/api/auth/v1/logout", "/api/auth/v1/guest-tokens").permitAll()
+            it.requestMatchers(HttpMethod.POST, "/api/auth/v1/users", "/api/auth/v1/login", "/api/auth/v1/admin/login", "/api/auth/v1/token/refresh", "/api/auth/v1/logout", "/api/auth/v1/guest-tokens").permitAll()
             it.requestMatchers(HttpMethod.POST, "/api/auth/v1/username-lookups", "/api/auth/v1/password-resets").permitAll()
             it.requestMatchers(HttpMethod.GET, "/api/auth/v1/terms", "/api/auth/v1/terms/changes", "/api/auth/v1/account-availability", "/actuator/health/**", "/healthz", "/readyz").permitAll()
             it.requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html", "/scalar").permitAll()

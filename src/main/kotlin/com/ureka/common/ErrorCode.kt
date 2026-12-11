@@ -17,6 +17,7 @@ enum class ErrorCode(val status: HttpStatus, val message: String) {
     AUTH_REFRESH_IN_PROGRESS(HttpStatus.CONFLICT, "로그인 연장을 처리하고 있습니다. 잠시 후 다시 시도해 주세요."),
     AUTH_FORBIDDEN(HttpStatus.FORBIDDEN, "권한이 없습니다."),
     AUTH_DUPLICATED_VALUE(HttpStatus.CONFLICT, "이미 사용 중인 값입니다."),
+    AUTH_ADMIN_ACCOUNT_PROTECTED(HttpStatus.CONFLICT, "이 계정은 바꿀 수 없습니다."),
     AUTH_EMAIL_NOT_VERIFIED(HttpStatus.BAD_REQUEST, "이메일 인증을 확인해 주세요."),
     AUTH_BOT_CHECK_FAILED(HttpStatus.BAD_REQUEST, "사람 확인을 다시 진행해 주세요."),
     AUTH_TERM_VERSION_CHANGED(HttpStatus.CONFLICT, "약관이 변경되었습니다. 다시 확인해 주세요."),

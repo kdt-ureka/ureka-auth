@@ -1,5 +1,6 @@
 package com.ureka.auth.account
 
+import org.hibernate.annotations.SQLRestriction
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.Id
@@ -7,8 +8,13 @@ import jakarta.persistence.Table
 import java.time.Instant
 import java.util.UUID
 
+/**
+ * 회원 계정. 관리자 전용 계정(kind = ADMIN)도 같은 표에 있지만 이 엔티티로는 보이지 않는다.
+ * 그래서 회원 로그인·내 정보·복구 흐름은 관리자 계정을 없는 계정으로 다룬다. 관리자 계정은 admin 패키지가 SQL로 다룬다.
+ */
 @Entity
 @Table(name = "accounts")
+@SQLRestriction("kind = 'MEMBER'")
 class Account(
     @Id @Column(name = "user_id") val id: UUID,
     @Column(nullable = false) val username: String,
