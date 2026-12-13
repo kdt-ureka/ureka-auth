@@ -23,10 +23,12 @@ class TermsSeedMigrationTest {
     }
 
     @BeforeEach
-    fun createDatabase() {
+    fun createDatabase() = createDatabase(target = "latest")
+
+    private fun createDatabase(target: String) {
         admin("drop database if exists $database with (force)")
         admin("create database $database")
-        Flyway.configure().dataSource(url, "postgres", "").schemas("auth").createSchemas(true).load().migrate()
+        Flyway.configure().dataSource(url, "postgres", "").schemas("auth").createSchemas(true).target(target).load().migrate()
     }
 
     @AfterEach
@@ -46,7 +48,7 @@ class TermsSeedMigrationTest {
     @Test
     fun `다시 migrate 해도 중복되지 않는다`() {
         Flyway.configure().dataSource(url, "postgres", "").schemas("auth").load().migrate()
-        assertEquals(listOf(listOf("7")), query("select count(*) from auth.term_versions"))
+        assertEquals(listOf(listOf("8")), query("select count(*) from auth.term_versions"))
     }
 
     @Test
@@ -64,5 +66,28 @@ class TermsSeedMigrationTest {
             ),
             rows,
         )
+    }
+
+    @Test
+    fun `3판은 개인정보 약관만 더하고 변경 요약을 채운다`() {
+        val rows = query(
+            "select v3.term_code, v3.title = v2.title, v3.required = v2.required, v3.effective_at > v2.effective_at, length(v3.change_summary) > 0 " +
+                "from auth.term_versions v3 join auth.term_versions v2 on v2.term_code = v3.term_code and v2.version = '2' where v3.version = '3'",
+        )
+        assertEquals(listOf(listOf("privacy", "t", "t", "t", "t")), rows)
+    }
+
+    @Test
+    fun `이미 1·2판이 있는 DB에 올려도 기존 약관 줄은 그대로다`() {
+        val allRows = "select t::text from auth.term_versions t where version in ('1', '2') order by term_version_id"
+        createDatabase(target = "8")
+        val before = query(allRows)
+        assertEquals(7, before.size)
+        assertEquals(listOf(listOf("0")), query("select count(*) from auth.term_versions where version = '3'"))
+
+        Flyway.configure().dataSource(url, "postgres", "").schemas("auth").load().migrate()
+
+        assertEquals(before, query(allRows))
+        assertEquals(listOf(listOf("1")), query("select count(*) from auth.term_versions where version = '3'"))
     }
 }
