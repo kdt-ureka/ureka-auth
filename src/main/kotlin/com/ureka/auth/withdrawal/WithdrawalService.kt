@@ -1,6 +1,6 @@
 package com.ureka.auth.withdrawal
 
-import com.ureka.auth.account.Account
+import com.ureka.auth.account.AccountStatus
 import com.ureka.auth.config.AuthProperties
 import com.ureka.auth.token.TokenService
 import com.ureka.common.ApiException
@@ -53,7 +53,7 @@ class WithdrawalService(
     private fun lockAccountAndRecord(userId: UUID): UUID {
         val status = jdbc.queryForList("select status from auth.accounts where user_id = ? for update", String::class.java, userId).firstOrNull()
             ?: throw ApiException(ErrorCode.AUTH_UNAUTHORIZED)
-        if (status == Account.WITHDRAWING) {
+        if (status == AccountStatus.WITHDRAWING) {
             return jdbc.queryForObject(
                 "select request_id from auth.withdrawal_requests where user_id = ? and status = 'PROCESSING'", UUID::class.java, userId,
             )!!
@@ -62,7 +62,7 @@ class WithdrawalService(
         val requestId = Secrets.uuidV7()
         jdbc.update(
             "update auth.accounts set status = ?, auth_version = auth_version + 1, updated_at = ? where user_id = ?",
-            Account.WITHDRAWING, now, userId,
+            AccountStatus.WITHDRAWING, now, userId,
         )
         jdbc.update("insert into auth.withdrawal_requests (request_id, user_id, status, requested_at) values (?, ?, 'PROCESSING', ?)", requestId, userId, now)
         targets.forEach {

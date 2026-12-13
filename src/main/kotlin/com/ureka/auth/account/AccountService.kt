@@ -30,9 +30,9 @@ class AccountService(
         return account?.takeIf { matched && it.isActive } ?: throw ApiException(ErrorCode.AUTH_INVALID_CREDENTIALS)
     }
 
-    /** @가 있으면 이메일, 없으면 아이디다. 아이디 규칙에 @가 없어서 겹치지 않는다. */
+    /** @가 있으면 이메일, 없으면 아이디다. 아이디 규칙에 @가 없어서 겹치지 않는다. 소셜 계정은 비밀번호가 없어서 찾지 않는다. */
     private fun find(loginId: String): Account? =
-        if ('@' in loginId) accounts.findByEmail(InputRules.normalizeEmail(loginId)) else accounts.findByUsername(loginId)
+        if ('@' in loginId) accounts.findByProviderAndEmail(AccountProvider.LOCAL, InputRules.normalizeEmail(loginId)) else accounts.findByUsername(loginId)
 
     /** NUL과 짝 없는 서로게이트는 드라이버 오류가 되어 503으로 나간다. 저장될 수 없는 값이니 없는 계정으로 본다. */
     private fun isStorable(value: String) = '\u0000' !in value && Charsets.UTF_8.newEncoder().canEncode(value)

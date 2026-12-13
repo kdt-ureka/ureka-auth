@@ -56,3 +56,13 @@ ureka:
     withdrawal:
       # 테스트가 작업자를 직접 돌려 순서를 정한다.
       worker-enabled: false
+    sso:
+      redirect-base-url: http://auth.test
+      frontend-callback-url: http://front.test/sso/callback
+      providers:
+        google:
+          client-id: google-client
+          client-secret: google-secret
+        naver:
+          client-id: naver-client
+          client-secret: naver-secret

@@ -21,7 +21,8 @@ import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 import java.time.Instant
 
-data class UserView(val userId: String, val username: String, val nickname: String, val email: String)
+/** 소셜 계정은 username이 null이고, 제공자가 이메일을 주지 않았으면 email도 null이다. */
+data class UserView(val userId: String, val username: String?, val nickname: String, val email: String?)
 data class LoginRequest(val loginId: String? = null, val password: String? = null) {
     override fun toString() = "LoginRequest(loginId=$loginId, password=***)"
 }
@@ -36,7 +37,7 @@ data class AvailabilityResponse(val field: String, val available: Boolean)
 data class WithdrawalView(val status: String)
 data class WithdrawalResponse(val withdrawal: WithdrawalView)
 
-private fun Account.view() = UserView(id.toString(), username, nickname, email)
+internal fun Account.view() = UserView(id.toString(), username, nickname!!, email)
 
 @RestController
 @RequestMapping("/api/auth/v1")

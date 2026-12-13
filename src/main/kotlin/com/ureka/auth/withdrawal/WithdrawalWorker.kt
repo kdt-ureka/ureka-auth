@@ -183,7 +183,8 @@ class WithdrawalWorker(
                 ).firstOrNull() ?: return@executeWithoutResult
                 val now = Timestamp.from(clock.instant())
                 // 계정을 지우면 actor·동의·역할이 함께 지워진다(FK CASCADE). 이메일 인증 기록은 이메일로 묶여 있어 따로 지운다.
-                jdbc.update("delete from auth.email_verifications where email = (select email from auth.accounts where user_id = ?)", userId)
+                // 이메일 인증 기록은 일반 가입의 것이다. 같은 이메일의 일반 계정 것을 소셜 계정 탈퇴가 지우면 안 된다.
+                jdbc.update("delete from auth.email_verifications where email = (select email from auth.accounts where user_id = ? and provider = 'LOCAL')", userId)
                 jdbc.update("delete from auth.accounts where user_id = ?", userId)
                 jdbc.update(
                     "update auth.withdrawal_requests set user_id = null, status = 'COMPLETED', completed_at = ?, purge_after = ? where request_id = ?",

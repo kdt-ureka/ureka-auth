@@ -47,7 +47,7 @@ class AccountRecoveryService(
         val email = email(request.email)
         val proof = proof(request.emailVerificationToken)
         requireUsable(verifications.findByProofTokenHash(Secrets.sha256(proof)), email)
-        return activeAccount(email).username
+        return activeAccount(email).username!!
     }
 
     fun resetPassword(request: PasswordResetRequest) {
@@ -85,9 +85,9 @@ class AccountRecoveryService(
     private fun proof(raw: String?): String =
         raw?.takeIf { it.isNotBlank() } ?: throw ApiException.invalid("emailVerificationToken", "REQUIRED")
 
-    /** 탈퇴 중인 계정은 없는 계정처럼 다룬다. */
+    /** 일반 계정만 찾는다. 소셜 계정은 아이디와 비밀번호가 없다. 탈퇴 중인 계정은 없는 계정처럼 다룬다. */
     private fun activeAccount(email: String): Account =
-        accounts.findByEmail(email)?.takeIf { it.isActive } ?: throw ApiException(ErrorCode.COMMON_NOT_FOUND)
+        accounts.findByProviderAndEmail(AccountProvider.LOCAL, email)?.takeIf { it.isActive } ?: throw ApiException(ErrorCode.COMMON_NOT_FOUND)
 
     private fun requireUsable(verification: EmailVerification?, email: String): EmailVerification {
         val usable = verification != null &&
