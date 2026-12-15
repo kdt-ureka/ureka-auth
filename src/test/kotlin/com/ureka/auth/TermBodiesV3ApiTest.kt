@@ -52,6 +52,7 @@ class TermBodiesV3ApiTest : IntegrationTest() {
         val service = terms.getValue("service").path("body").asText()
         assertTrue(service.contains("제1조(목적)") && service.contains("하루에 질문을 30회까지") && service.contains("JustWatch"))
         assertFalse(service.contains("소셜") || service.contains("찜"))
+        assertFalse(terms.values.any { it.path("body").asText().contains("찜") }, "찜은 없는 기능이다")
         assertTrue(service.contains("\n"), "줄바꿈을 그대로 둔다")
     }
 

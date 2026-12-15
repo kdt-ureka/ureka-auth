@@ -205,7 +205,7 @@ INSERT INTO auth.term_versions (term_version_id, term_code, version, title, body
 시행일 【시행일】
 유레카는 취향에 맞는 신작과 이벤트를 안내하기 위해 아래와 같이 개인정보를 이용합니다.
 항목
-이메일, 이름, 취향 데이터, 본 작품·찜 기록
+이메일, 이름, 취향 데이터, 본 작품 기록
 목적
 취향에 맞춘 신작·이벤트 안내, 안내 효과 분석
 보유 기간
