@@ -49,6 +49,10 @@ class TermBodiesV3ApiTest : IntegrationTest() {
         assertFalse(terms.getValue("marketing").path("required").asBoolean())
         val privacy = terms.getValue("privacy").path("body").asText()
         for (word in listOf("작품 상세 보기", "보러 가기", "관심 없음", "맞춤", "3개월", "탈퇴")) assertTrue(privacy.contains(word), word)
+        // 둘러보는 동안의 추천 제안(agent): 방문 기록과 외부 AI 전송 범위를 적는다
+        for (word in listOf("5. 둘러보는 동안의 추천 제안", "브라우저 탭을 닫을 때까지", "회원의 아이디, 이메일, 검색어, 작품 제목은 이때 전송하지 않습니다")) {
+            assertTrue(privacy.contains(word), word)
+        }
         val service = terms.getValue("service").path("body").asText()
         assertTrue(service.contains("제1조(목적)") && service.contains("하루에 질문을 30회까지") && service.contains("JustWatch"))
         assertFalse(service.contains("소셜") || service.contains("찜"))
