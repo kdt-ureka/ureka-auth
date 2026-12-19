@@ -44,12 +44,12 @@ data class AdminAccount(
     }
 }
 
-/** 회원 목록의 한 줄(API-AUTH-023). 이메일은 가려서 준다. */
+/** 회원 목록의 한 줄(API-AUTH-023). 이메일은 가려서 준다. 소셜 계정은 이메일이 없을 수 있고, 가입을 끝내기 전에는 닉네임이 없다. */
 data class MemberRow(
     val userId: String,
     val username: String?,
-    val nickname: String,
-    val emailMasked: String,
+    val nickname: String?,
+    val emailMasked: String?,
     val provider: String,
     val status: String,
     val createdAt: Instant,
@@ -124,9 +124,9 @@ class AdminAccountService(
             transaction.executeWithoutResult {
                 val now = Timestamp.from(clock.instant())
                 jdbc.update(
-                    "insert into auth.accounts (user_id, username, password_hash, kind, name, status, password_change_required, created_at, updated_at) " +
-                        "values (?, ?, ?, 'ADMIN', ?, 'ACTIVE', true, ?, ?)",
-                    id, username, hash, name, now, now,
+                    "insert into auth.accounts (user_id, provider, provider_subject, username, password_hash, kind, name, status, password_change_required, created_at, updated_at) " +
+                        "values (?, 'LOCAL', ?, ?, ?, 'ADMIN', ?, 'ACTIVE', true, ?, ?)",
+                    id, username, username, hash, name, now, now,
                 )
                 jdbc.update("insert into auth.user_roles (user_id, role) values (?, 'ADMIN')", id)
                 // 토큰 모양을 회원과 같게 유지하려고 관리자 계정도 actor 한 줄을 갖는다(JWT 계약).
@@ -183,12 +183,12 @@ class AdminAccountService(
         args += paging.limit + 1
         args += paging.offset
         val rows = jdbc.query(
-            "select user_id, username, nickname, email, status, created_at from auth.accounts where $where " +
+            "select user_id, username, nickname, email, provider, status, created_at from auth.accounts where $where " +
                 "order by created_at desc, user_id desc limit ? offset ?",
             { rs, _ ->
                 MemberRow(
-                    rs.getString("user_id"), rs.getString("username"), rs.getString("nickname"), maskEmail(rs.getString("email")),
-                    PROVIDER_LOCAL, rs.getString("status"), rs.getTimestamp("created_at").toInstant(),
+                    rs.getString("user_id"), rs.getString("username"), rs.getString("nickname"), rs.getString("email")?.let(::maskEmail),
+                    rs.getString("provider"), rs.getString("status"), rs.getTimestamp("created_at").toInstant(),
                 )
             },
             *args.toTypedArray(),
@@ -235,7 +235,6 @@ class AdminAccountService(
         const val QUERY_MAX = 50
         const val GENERATED_LENGTH = 16
         const val PASSWORD_CHARS = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-        const val PROVIDER_LOCAL = "LOCAL"
         val MEMBER_STATUSES = setOf("PENDING_SIGNUP", "ACTIVE", "WITHDRAWING")
 
         const val SELECT =

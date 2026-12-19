@@ -3,6 +3,9 @@ spring:
     url: jdbc:postgresql://127.0.0.1:54329/ureka_auth_test
     username: postgres
     password: ""
+    hikari:
+      # 설정이 다른 컨텍스트마다 풀이 따로 생긴다. 노는 연결을 10개씩 잡아 두면 DB의 연결 한도(100)를 넘는다.
+      minimum-idle: 1
   data:
     redis:
       host: 127.0.0.1
@@ -56,3 +59,15 @@ ureka:
     withdrawal:
       # 테스트가 작업자를 직접 돌려 순서를 정한다.
       worker-enabled: false
+    sso:
+      redirect-base-url: http://auth.test
+      frontend-callback-url: http://front.test/sso/callback
+      providers:
+        google:
+          enabled: true
+          client-id: google-client
+          client-secret: google-secret
+        naver:
+          enabled: true
+          client-id: naver-client
+          client-secret: naver-secret

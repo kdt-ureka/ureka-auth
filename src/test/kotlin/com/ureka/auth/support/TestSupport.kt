@@ -101,12 +101,16 @@ object Upstreams {
     val ops: WireMockServer = WireMockServer(options().dynamicPort().extensions(probe)).apply { start() }
     const val CLEANUP_PATH = "/internal/v1/subject-cleanups/.*"
 
+    /** 소셜 로그인 제공자(구글, 네이버) 자리. 경로 앞부분으로 제공자를 나눈다. */
+    val sso: WireMockServer = WireMockServer(options().dynamicPort()).apply { start() }
+
     fun reset() {
         onRequest = null
         listOf(chat, content, ops).forEach {
             it.resetAll()
             it.stubFor(put(urlPathMatching(CLEANUP_PATH)).willReturn(aResponse().withStatus(204)))
         }
+        sso.resetAll()
     }
 }
 
@@ -136,6 +140,12 @@ abstract class IntegrationTest {
         fun upstreamUrls(registry: DynamicPropertyRegistry) {
             registry.add("ureka.auth.chat-service-url") { Upstreams.chat.baseUrl() }
             registry.add("ureka.auth.content-service-url") { Upstreams.content.baseUrl() }
+            for (provider in listOf("google", "naver")) {
+                val prefix = "ureka.auth.sso.providers.$provider"
+                registry.add("$prefix.authorize-uri") { "${Upstreams.sso.baseUrl()}/$provider/authorize" }
+                registry.add("$prefix.token-uri") { "${Upstreams.sso.baseUrl()}/$provider/token" }
+                registry.add("$prefix.user-info-uri") { "${Upstreams.sso.baseUrl()}/$provider/userinfo" }
+            }
         }
     }
     private val client: HttpClient = HttpClient.newHttpClient()

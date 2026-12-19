@@ -1,6 +1,7 @@
 package com.ureka.auth.email
 
 import com.ureka.auth.config.AuthProperties
+import com.ureka.auth.ratelimit.IpRateLimiter
 import com.ureka.common.ApiException
 import com.ureka.common.ErrorCode
 import io.micrometer.core.instrument.MeterRegistry
@@ -33,23 +34,16 @@ class MailRateLimiter(
     private val properties: AuthProperties,
     private val clock: Clock,
     private val meters: MeterRegistry,
+    private val ipLimiter: IpRateLimiter,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
-    private val ipScript = DefaultRedisScript(IP_SCRIPT, Long::class.java)
     private val reserveScript = DefaultRedisScript(RESERVE_SCRIPT, Long::class.java)
     private val releaseScript = DefaultRedisScript(RELEASE_SCRIPT, Long::class.java)
 
     /** 같은 IP의 요청을 한 번 센다. 1분이나 하루 한도를 넘으면 세지 않고 429를 던진다. */
     fun countRequest(ip: String) {
-        val now = clock.instant()
         val limit = properties.mailLimit
-        val allowed = redis.execute(
-            ipScript,
-            listOf("auth:mail:ip:$ip:m:${now.epochSecond / 60}", "auth:mail:ip:$ip:d:${today()}"),
-            limit.ipPerMinute.toString(), limit.ipPerDay.toString(),
-            MINUTE_KEY_TTL.seconds.toString(), DAY_KEY_TTL.seconds.toString(),
-        )
-        if (allowed != 1L) {
+        if (!ipLimiter.tryCount("auth:mail:ip", ip, limit.ipPerMinute, limit.ipPerDay)) {
             meters.counter(REJECTED, "reason", "ip").increment()
             throw ApiException(ErrorCode.RATE_LIMITED)
         }
@@ -99,18 +93,7 @@ class MailRateLimiter(
     private companion object {
         const val REJECTED = "auth.mail.limit.rejected"
         val KST: ZoneId = ZoneId.of("Asia/Seoul")
-        val MINUTE_KEY_TTL: Duration = Duration.ofMinutes(2)
         val DAY_KEY_TTL: Duration = Duration.ofHours(25)
-
-        /** 확인과 증가를 한 번에 해서, 동시에 들어온 요청이 한도를 함께 넘지 못한다. 넘으면 아무것도 올리지 않는다. */
-        const val IP_SCRIPT = """
-            local minute = tonumber(redis.call('GET', KEYS[1]) or '0')
-            local day = tonumber(redis.call('GET', KEYS[2]) or '0')
-            if minute >= tonumber(ARGV[1]) or day >= tonumber(ARGV[2]) then return 0 end
-            if redis.call('INCR', KEYS[1]) == 1 then redis.call('EXPIRE', KEYS[1], ARGV[3]) end
-            if redis.call('INCR', KEYS[2]) == 1 then redis.call('EXPIRE', KEYS[2], ARGV[4]) end
-            return 1
-        """
 
         const val RESERVE_SCRIPT = """
             local count = tonumber(redis.call('GET', KEYS[1]) or '0')
