@@ -258,5 +258,8 @@ fun signupBody(
 ): String =
     """{"username":"$username","email":"$email","password":"$password","nickname":"$nickname","emailVerificationToken":"$proof","agreements":$terms}"""
 
+/** 탈퇴 본인 확인 값. 로그인한 계정의 이메일과 비밀번호가 모두 맞아야 접수된다. */
+fun withdrawalBody(email: String = "a@example.com", password: String = PASSWORD): String = """{"email":"$email","password":"$password"}"""
+
 fun refreshCookie(result: ApiResult): String =
     result.cookies().first { it.startsWith("refreshToken=") }.substringBefore(";")

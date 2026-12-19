@@ -11,6 +11,7 @@ import com.ureka.auth.support.IntegrationTest
 import com.ureka.auth.support.Upstreams
 import com.ureka.auth.support.refreshCookie
 import com.ureka.auth.support.signupBody
+import com.ureka.auth.support.withdrawalBody
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotEquals
 import java.net.http.HttpResponse
@@ -180,7 +181,8 @@ class LogOutputApiTest : IntegrationTest() {
 
         // 탈퇴와 다른 서비스 정리 실패
         Upstreams.chat.stubFor(put(urlPathMatching(Upstreams.CLEANUP_PATH)).willReturn(aResponse().withStatus(500).withBody("leak-upstream-body")))
-        call("DELETE", "/users/me", bearer = token)
+        call("DELETE", "/users/me", withdrawalBody(email, "leak-wrong-pw3"), bearer = token)
+        assertEquals(202, call("DELETE", "/users/me", withdrawalBody(email, password), bearer = token).status)
         worker.runOnce()
 
         val logged = output.all.substring(from)
@@ -215,7 +217,7 @@ class LogOutputApiTest : IntegrationTest() {
     @Test
     fun `내부 호출에는 지금 요청의 ID를 그대로 넘긴다`() {
         val joined = call("POST", "/users", signupBody(proofFor("a@example.com")))
-        call("DELETE", "/users/me", bearer = access(joined))
+        call("DELETE", "/users/me", withdrawalBody(), bearer = access(joined))
         MDC.put("requestId", "req_log_propagate")
         try {
             worker.runOnce()

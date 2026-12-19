@@ -6,6 +6,7 @@ import com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo
 import com.ureka.auth.support.IntegrationTest
 import com.ureka.auth.support.Upstreams
 import com.ureka.auth.support.signupBody
+import com.ureka.auth.support.withdrawalBody
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.springframework.test.context.DynamicPropertyRegistry
@@ -26,7 +27,7 @@ class WithdrawalOpsTargetTest : IntegrationTest() {
         val joined = call("POST", "/users", signupBody(proofFor("a@example.com")))
         val userId = joined.body.path("data").path("user").path("userId").asText()
         Upstreams.ops.resetAll()
-        assertEquals(202, call("DELETE", "/users/me", bearer = joined.body.path("data").path("accessToken").asText()).status)
+        assertEquals(202, call("DELETE", "/users/me", withdrawalBody(), bearer = joined.body.path("data").path("accessToken").asText()).status)
         val requestId = jdbc.queryForObject("select request_id::text from auth.withdrawal_requests", String::class.java)
         val actorId = jdbc.queryForObject("select actor_id::text from auth.actors", String::class.java)
         assertEquals(4, jdbc.queryForObject("select count(*) from auth.withdrawal_targets", Int::class.java))
