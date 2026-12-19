@@ -17,6 +17,7 @@ import com.ureka.auth.support.PASSWORD
 import com.ureka.auth.support.Upstreams
 import com.ureka.auth.support.refreshCookie
 import com.ureka.auth.support.signupBody
+import com.ureka.auth.support.withdrawalBody
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
@@ -33,7 +34,7 @@ class WithdrawalApiTest : IntegrationTest() {
     private val userId by lazy { joined.body.path("data").path("user").path("userId").asText() }
     private val login = """{"loginId":"a@example.com","password":"$PASSWORD"}"""
 
-    private fun withdraw() = call("DELETE", "/users/me", bearer = token)
+    private fun withdraw(body: String? = withdrawalBody()) = call("DELETE", "/users/me", body, bearer = token)
 
     private fun count(sql: String) = jdbc.queryForObject(sql, Int::class.java)!!
     private fun accounts() = count("select count(*) from auth.accounts")
@@ -63,6 +64,64 @@ class WithdrawalApiTest : IntegrationTest() {
         assertEquals("PENDING", target("CHAT")["status"])
         assertEquals("PENDING", target("CONTENT")["status"])
         assertEquals(0, cleanupsTo(Upstreams.chat))
+    }
+
+    /** 거절된 탈퇴는 계정, 로그인, 장부, 다른 서비스 어디에도 흔적을 남기지 않아야 한다. */
+    private fun assertNotWithdrawn(r: ApiResult, vararg details: Pair<String, String>) {
+        assertEquals(400, r.status)
+        assertEquals("COMMON_INVALID_INPUT", r.errorCode())
+        assertEquals(details.toList(), r.body.path("error").path("details").map { it.path("field").asText() to it.path("reason").asText() })
+        assertTrue(r.cookies().none { it.startsWith("refreshToken=") }, r.cookies().toString())
+        assertEquals("ACTIVE", jdbc.queryForObject("select status from auth.accounts where user_id = ?::uuid", String::class.java, userId))
+        assertEquals(0, count("select count(*) from auth.withdrawal_requests"))
+        assertEquals(200, call("GET", "/users/me", bearer = token).status)
+        worker.runOnce()
+        assertEquals(0, cleanupsTo(Upstreams.chat))
+        assertEquals(0, cleanupsTo(Upstreams.content))
+    }
+
+    @Test
+    fun `비밀번호가 틀리면 탈퇴를 접수하지 않고 로그인도 그대로다`() {
+        assertEquals(201, joined.status)
+        assertNotWithdrawn(withdraw(withdrawalBody(password = "wrong-password-1")), "password" to "MISMATCH")
+        // 거절된 뒤 바르게 넣으면 접수된다.
+        assertEquals(202, withdraw().status)
+    }
+
+    @Test
+    fun `이메일이 내 계정과 다르면 비밀번호가 맞아도 접수하지 않는다`() {
+        assertEquals(201, joined.status)
+        val other = call("POST", "/users", signupBody(proofFor("b@example.com"), email = "b@example.com", nickname = "다른이"))
+        assertEquals(201, other.status)
+        // 실제로 있는 다른 회원의 이메일이어도 그 계정을 건드리지 않는다.
+        assertNotWithdrawn(withdraw(withdrawalBody(email = "b@example.com")), "email" to "MISMATCH")
+        assertNotWithdrawn(withdraw(withdrawalBody(email = "someone-else@example.com")), "email" to "MISMATCH")
+        assertEquals(2, count("select count(*) from auth.accounts where status = 'ACTIVE'"))
+    }
+
+    @Test
+    fun `둘 다 틀리면 두 칸을 모두 알려 준다`() {
+        assertEquals(201, joined.status)
+        assertNotWithdrawn(
+            withdraw(withdrawalBody("someone-else@example.com", "wrong-password-1")),
+            "email" to "MISMATCH", "password" to "MISMATCH",
+        )
+    }
+
+    @Test
+    fun `본인 확인 값을 보내지 않으면 접수하지 않는다`() {
+        assertEquals(201, joined.status)
+        assertNotWithdrawn(withdraw(null), "email" to "REQUIRED", "password" to "REQUIRED")
+        assertNotWithdrawn(withdraw("{}"), "email" to "REQUIRED", "password" to "REQUIRED")
+        assertNotWithdrawn(withdraw("""{"email":"a@example.com"}"""), "password" to "REQUIRED")
+        assertNotWithdrawn(withdraw("""{"email":" ","password":"$PASSWORD"}"""), "email" to "REQUIRED")
+        assertNotWithdrawn(withdraw("""{"email":"a@example.com","password":""}"""), "password" to "REQUIRED")
+    }
+
+    @Test
+    fun `이메일은 가입할 때처럼 앞뒤 공백과 대소문자를 맞춰서 비교한다`() {
+        assertEquals(201, joined.status)
+        assertEquals(202, withdraw(withdrawalBody(email = " A@Example.com ")).status)
     }
 
     @Test

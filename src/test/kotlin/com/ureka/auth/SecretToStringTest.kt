@@ -11,6 +11,7 @@ import com.ureka.auth.account.AuthResponse
 import com.ureka.auth.account.LoginRequest
 import com.ureka.auth.account.SignupRequest
 import com.ureka.auth.account.UserView
+import com.ureka.auth.account.WithdrawalRequest
 import com.ureka.auth.config.AuthProperties
 import com.ureka.auth.email.ConfirmRequest
 import com.ureka.auth.email.IssueRequest
@@ -30,6 +31,7 @@ class SecretToStringTest {
     fun `비밀번호와 토큰을 담은 객체는 toString에 값을 드러내지 않는다`() {
         val objects = listOf(
             LoginRequest("a@example.com", secret),
+            WithdrawalRequest("a@example.com", secret),
             SignupRequest("auser", "규진", secret, "a@example.com", secret, emptyList()),
             ConfirmRequest(secret),
             IssueRequest("a@example.com", secret),
