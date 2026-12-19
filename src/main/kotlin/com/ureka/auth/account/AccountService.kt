@@ -32,22 +32,19 @@ class AccountService(
     }
 
     /**
-     * 되돌릴 수 없는 일을 하기 전에 로그인한 본인이 맞는지 다시 확인한다. 틀린 칸을 모두 알려 준다.
+     * 되돌릴 수 없는 일을 하기 전에 로그인한 본인이 맞는지 다시 확인한다. 빠진 칸과 틀린 칸을 모두 알려 준다.
      * 세션은 멀쩡하므로 401이 아니라 입력 오류(400)다. 탈퇴 중인 계정도 막지 않아서, 접수 도중 503을 받은 회원이 다시 요청할 수 있다.
      */
     fun confirmIdentity(userId: UUID, rawEmail: String?, password: String?) {
-        val email = InputRules.normalizeEmail(rawEmail.orEmpty())
-        val missing = buildList {
-            if (email.isEmpty()) add(ErrorDetail("email", "REQUIRED"))
-            if (password.isNullOrEmpty()) add(ErrorDetail("password", "REQUIRED"))
-        }
-        if (missing.isNotEmpty()) throw ApiException(ErrorCode.COMMON_INVALID_INPUT, missing)
         val account = accounts.findById(userId).orElseThrow { ApiException(ErrorCode.AUTH_UNAUTHORIZED) }
-        val mismatched = buildList {
-            if (email != account.email) add(ErrorDetail("email", "MISMATCH"))
-            if (!encoder.matches(password, account.passwordHash)) add(ErrorDetail("password", "MISMATCH"))
+        val email = InputRules.normalizeEmail(rawEmail.orEmpty())
+        val problems = buildList {
+            if (email.isEmpty()) add(ErrorDetail("email", "REQUIRED"))
+            else if (email != account.email) add(ErrorDetail("email", "MISMATCH"))
+            if (password.isNullOrEmpty()) add(ErrorDetail("password", "REQUIRED"))
+            else if (!encoder.matches(password, account.passwordHash)) add(ErrorDetail("password", "MISMATCH"))
         }
-        if (mismatched.isNotEmpty()) throw ApiException(ErrorCode.COMMON_INVALID_INPUT, mismatched)
+        if (problems.isNotEmpty()) throw ApiException(ErrorCode.COMMON_INVALID_INPUT, problems)
     }
 
     /** @가 있으면 이메일, 없으면 아이디다. 아이디 규칙에 @가 없어서 겹치지 않는다. */

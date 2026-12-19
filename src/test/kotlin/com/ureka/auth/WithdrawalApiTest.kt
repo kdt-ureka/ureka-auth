@@ -119,6 +119,15 @@ class WithdrawalApiTest : IntegrationTest() {
     }
 
     @Test
+    fun `빠진 칸과 틀린 칸이 섞여 있어도 모두 알려 주고 접수하지 않는다`() {
+        assertEquals(201, joined.status)
+        assertNotWithdrawn(withdraw("""{"email":"","password":"wrong-password-1"}"""), "email" to "REQUIRED", "password" to "MISMATCH")
+        assertNotWithdrawn(withdraw("""{"password":"wrong-password-1"}"""), "email" to "REQUIRED", "password" to "MISMATCH")
+        assertNotWithdrawn(withdraw("""{"email":"someone-else@example.com","password":""}"""), "email" to "MISMATCH", "password" to "REQUIRED")
+        assertNotWithdrawn(withdraw("""{"email":"someone-else@example.com"}"""), "email" to "MISMATCH", "password" to "REQUIRED")
+    }
+
+    @Test
     fun `이메일은 가입할 때처럼 앞뒤 공백과 대소문자를 맞춰서 비교한다`() {
         assertEquals(201, joined.status)
         assertEquals(202, withdraw(withdrawalBody(email = " A@Example.com ")).status)

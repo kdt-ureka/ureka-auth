@@ -32,7 +32,7 @@ data class UserResponse(val user: UserView)
 data class TermsResponse(val items: List<Term>)
 data class TermChangesResponse(val items: List<TermChange>)
 data class WithdrawalRequest(val email: String? = null, val password: String? = null) {
-    override fun toString() = "WithdrawalRequest(email=$email, password=***)"
+    override fun toString() = "WithdrawalRequest(email=***, password=***)"
 }
 data class ProfileRequest(val nickname: String? = null)
 data class AvailabilityResponse(val field: String, val available: Boolean)

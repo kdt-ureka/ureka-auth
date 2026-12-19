@@ -51,4 +51,9 @@ class SecretToStringTest {
         )
         objects.forEach { assertFalse(it.toString().contains(secret), it.javaClass.simpleName) }
     }
+
+    @Test
+    fun `탈퇴 본인 확인 요청은 이메일도 드러내지 않는다`() {
+        assertFalse(WithdrawalRequest("a@example.com", secret).toString().contains("a@example.com"))
+    }
 }
