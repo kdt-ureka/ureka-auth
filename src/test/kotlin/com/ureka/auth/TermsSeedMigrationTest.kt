@@ -23,10 +23,12 @@ class TermsSeedMigrationTest {
     }
 
     @BeforeEach
-    fun createDatabase() {
+    fun createDatabase() = createDatabase(target = "latest")
+
+    private fun createDatabase(target: String) {
         admin("drop database if exists $database with (force)")
         admin("create database $database")
-        Flyway.configure().dataSource(url, "postgres", "").schemas("auth").createSchemas(true).load().migrate()
+        Flyway.configure().dataSource(url, "postgres", "").schemas("auth").createSchemas(true).target(target).load().migrate()
     }
 
     @AfterEach
@@ -46,7 +48,7 @@ class TermsSeedMigrationTest {
     @Test
     fun `다시 migrate 해도 중복되지 않는다`() {
         Flyway.configure().dataSource(url, "postgres", "").schemas("auth").load().migrate()
-        assertEquals(listOf(listOf("7")), query("select count(*) from auth.term_versions"))
+        assertEquals(listOf(listOf("11")), query("select count(*) from auth.term_versions"))
     }
 
     @Test
@@ -54,7 +56,7 @@ class TermsSeedMigrationTest {
         val rows = query(
             "select v2.term_code, v2.title = v1.title, v2.required = v1.required, v2.body <> '본문 확정 전', v2.change_summary is null " +
                 "from auth.term_versions v2 join auth.term_versions v1 on v1.term_code = v2.term_code and v1.version = '1' " +
-                "where v2.version = '2' order by v2.term_code",
+                "where v2.version = '2' and v2.effective_at < '2026-12-20T00:00:00Z' order by v2.term_code",
         )
         assertEquals(
             listOf(
@@ -64,5 +66,46 @@ class TermsSeedMigrationTest {
             ),
             rows,
         )
+    }
+
+    @Test
+    fun `3판은 서비스·개인정보·마케팅을, 2판은 만 14세 확인을 더하고 바뀐 것만 변경 요약을 채운다`() {
+        val rows = query(
+            "select n.term_code, n.version, n.title = p.title, n.required = p.required, n.effective_at > p.effective_at, n.change_summary is not null " +
+                "from auth.term_versions n join auth.term_versions p on p.term_code = n.term_code " +
+                "and p.version = (n.version::int - 1)::text where n.effective_at = '2026-12-20T00:00:00Z' order by n.term_code",
+        )
+        assertEquals(
+            listOf(
+                listOf("age14", "2", "t", "t", "t", "f"),
+                listOf("marketing", "3", "t", "t", "t", "t"),
+                listOf("privacy", "3", "t", "t", "t", "t"),
+                listOf("service", "3", "t", "t", "t", "t"),
+            ),
+            rows,
+        )
+    }
+
+    @Test
+    fun `새 약관 글에 정하지 않은 빈칸이 남아 있지 않다`() {
+        val blanks = query(
+            "select term_code, (regexp_matches(body, '【[^】]*】', 'g'))[1] from auth.term_versions " +
+                "where effective_at = '2026-12-20T00:00:00Z' order by 1, 2",
+        ).distinct()
+        assertEquals(emptyList<List<String?>>(), blanks)
+    }
+
+    @Test
+    fun `이미 1·2판이 있는 DB에 올려도 기존 약관 줄은 그대로다`() {
+        val allRows = "select t::text from auth.term_versions t where effective_at < '2026-12-20T00:00:00Z' order by term_version_id"
+        createDatabase(target = "8")
+        val before = query(allRows)
+        assertEquals(7, before.size)
+        assertEquals(listOf(listOf("0")), query("select count(*) from auth.term_versions where effective_at = '2026-12-20T00:00:00Z'"))
+
+        Flyway.configure().dataSource(url, "postgres", "").schemas("auth").load().migrate()
+
+        assertEquals(before, query(allRows))
+        assertEquals(listOf(listOf("4")), query("select count(*) from auth.term_versions where effective_at = '2026-12-20T00:00:00Z'"))
     }
 }
