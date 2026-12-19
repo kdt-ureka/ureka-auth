@@ -4,6 +4,7 @@ import com.ureka.auth.support.IntegrationTest
 import com.ureka.auth.support.PASSWORD
 import com.ureka.auth.support.refreshCookie
 import com.ureka.auth.support.signupBody
+import com.ureka.auth.support.withdrawalBody
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotEquals
@@ -31,7 +32,7 @@ class AccountApiTest : IntegrationTest() {
     fun `탈퇴하면 202, 정리가 끝나면 계정과 연결 데이터 삭제, 모든 토큰 폐기다`() {
         val joined = signup()
         val second = call("POST", "/login", """{"loginId":"a@example.com","password":"$PASSWORD"}""")
-        val r = call("DELETE", "/users/me", bearer = access(joined))
+        val r = call("DELETE", "/users/me", withdrawalBody(), bearer = access(joined))
         assertEquals(202, r.status)
         worker.runOnce()
         assertEquals(0, jdbc.queryForObject("select count(*) from auth.accounts", Int::class.java))
@@ -44,7 +45,7 @@ class AccountApiTest : IntegrationTest() {
 
     @Test
     fun `탈퇴한 이메일로 다시 가입할 수 있다`() {
-        call("DELETE", "/users/me", bearer = access(signup()))
+        call("DELETE", "/users/me", withdrawalBody(), bearer = access(signup()))
         worker.runOnce()
         assertEquals(201, call("POST", "/users", signupBody(proofFor("a@example.com"))).status)
     }

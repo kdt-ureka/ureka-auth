@@ -32,6 +32,9 @@ data class AuthResponse(val user: UserView, val accessToken: String, val expires
 data class UserResponse(val user: UserView)
 data class TermsResponse(val items: List<Term>)
 data class TermChangesResponse(val items: List<TermChange>)
+data class WithdrawalRequest(val email: String? = null, val password: String? = null) {
+    override fun toString() = "WithdrawalRequest(email=***, password=***)"
+}
 data class ProfileRequest(val nickname: String? = null)
 data class AvailabilityResponse(val field: String, val available: Boolean)
 data class WithdrawalView(val status: String)
@@ -74,9 +77,17 @@ class AccountController(
         ApiResponse(UserResponse(accounts.updateNickname(member(actor), request.nickname).view()))
 
     @DeleteMapping("/users/me")
-    /** 접수만 하고 202로 답한다. 다른 서비스 정리와 계정 삭제는 뒤에서 재시도하며 끝낸다(API-AUTH-009). */
-    fun withdraw(@AuthenticationPrincipal actor: Actor): ResponseEntity<ApiResponse<WithdrawalResponse>> {
-        withdrawals.accept(member(actor))
+    /**
+     * 이메일과 비밀번호로 본인인지 다시 확인한 뒤 접수만 하고 202로 답한다(API-AUTH-009).
+     * 다른 서비스 정리와 계정 삭제는 뒤에서 재시도하며 끝낸다.
+     */
+    fun withdraw(
+        @AuthenticationPrincipal actor: Actor,
+        @RequestBody(required = false) request: WithdrawalRequest?,
+    ): ResponseEntity<ApiResponse<WithdrawalResponse>> {
+        val userId = member(actor)
+        accounts.confirmIdentity(userId, request?.email, request?.password)
+        withdrawals.accept(userId)
         return ResponseEntity.accepted().headers(cookie.clear()).body(ApiResponse(WithdrawalResponse(WithdrawalView("PROCESSING"))))
     }
 
