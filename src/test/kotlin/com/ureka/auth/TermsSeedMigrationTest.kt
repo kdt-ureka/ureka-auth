@@ -95,26 +95,29 @@ class TermsSeedMigrationTest {
 
         assertEquals(
             listOf(
-                "시행일 2026년 12월 27일",
                 "구글로 가입하는 경우: 아이디와 비밀번호 대신 구글 계정 식별값(구글이 계정마다 정한 고유 번호)을 받습니다. 이메일은 구글이 제공하는 경우에만 받습니다",
                 "보유 기간: 탈퇴할 때까지. 구글 로그인만 하고 가입을 끝내지 않으면 7일이 지난 뒤 삭제합니다",
             ),
             added("privacy"),
         )
-        assertEquals(listOf("시행일 2026년 12월 20일", "보유 기간: 탈퇴할 때까지"), removed("privacy"))
+        assertEquals(listOf("보유 기간: 탈퇴할 때까지"), removed("privacy"))
         val service = added("service")
-        assertEquals(3, service.size)
-        assertEquals("시행일 2026년 12월 27일", service[0])
-        assertEquals(true, service[1].endsWith("구글 계정으로 가입할 때는 구글 로그인을 한 뒤 닉네임을 입력하고 이 약관에 동의하면 완료됩니다."))
-        assertEquals("이 약관은 2026년 12월 27일부터 시행합니다.", service[2])
-        assertEquals(3, removed("service").size)
+        assertEquals(1, service.size)
+        assertEquals(true, service[0].endsWith("구글 계정으로 가입할 때는 구글 로그인을 한 뒤 닉네임을 입력하고 이 약관에 동의하면 완료됩니다."))
+        assertEquals(1, removed("service").size)
 
         val rows = query(
             "select n.term_code, n.title = p.title, n.required = p.required, n.change_summary is not null " +
                 "from auth.term_versions n join auth.term_versions p on p.term_code = n.term_code and p.version = '3' " +
-                "where n.effective_at = '2026-12-27T00:00:00Z' order by n.term_code",
+                "where n.effective_at = '2026-12-20T00:00:01Z' order by n.term_code",
         )
         assertEquals(listOf(listOf("privacy", "t", "t", "t"), listOf("service", "t", "t", "t")), rows)
+        // TermService.current()와 같은 조건: 적용 뒤에는 3판이 아니라 4판이 나와야 한다
+        val current = query(
+            "select distinct on (term_code) term_code, version from auth.term_versions " +
+                "where effective_at <= '2026-12-20T00:00:01Z' order by term_code, effective_at desc",
+        )
+        assertEquals(listOf(listOf("age14", "2"), listOf("marketing", "3"), listOf("privacy", "4"), listOf("service", "4")), current)
     }
 
     @Test
