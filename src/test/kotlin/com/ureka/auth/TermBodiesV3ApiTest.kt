@@ -18,7 +18,7 @@ import java.time.OffsetDateTime
 /** 약관 본문 3판(#51). 공용 테스트 DB는 약관을 비우므로 실제 마이그레이션 파일을 다시 실행해 배포될 글 그대로 확인한다. */
 class TermBodiesV3ApiTest : IntegrationTest() {
     private val v2At = "2026-11-27T00:00:00Z"
-    private val v3At = "2026-12-17T00:00:00Z"
+    private val v3At = "2026-12-20T15:00:00Z"
     private val v2Ids = mapOf("service" to "00000000-0000-7000-8000-000000000011", "privacy" to "00000000-0000-7000-8000-000000000012")
     private val v3Ids = mapOf(
         "age14" to "00000000-0000-7000-8000-000000000014",
@@ -62,7 +62,7 @@ class TermBodiesV3ApiTest : IntegrationTest() {
 
     @Test
     fun `적용 시각 전에는 이전 판이고 변경 안내도 없다`() {
-        moveTo("2026-12-16T23:59:59Z")
+        moveTo("2026-12-20T14:59:59Z")
         val terms = terms()
         assertEquals(v2Ids.getValue("service"), terms.getValue("service").path("termId").asText())
         assertEquals(v2Ids.getValue("privacy"), terms.getValue("privacy").path("termId").asText())
@@ -80,10 +80,10 @@ class TermBodiesV3ApiTest : IntegrationTest() {
 
     @Test
     fun `적용 시각이나 그 뒤로 물으면 변경이 나오지 않는다`() {
-        moveTo("2026-12-18T00:00:00Z")
-        assertEquals(3, changes(after = "2026-12-16T23:59:59Z").size)
+        moveTo("2026-12-21T15:00:00Z")
+        assertEquals(3, changes(after = "2026-12-20T14:59:59Z").size)
         assertEquals(emptyList<JsonNode>(), changes(after = v3At))
-        assertEquals(emptyList<JsonNode>(), changes(after = "2026-12-17T00:00:01Z"))
+        assertEquals(emptyList<JsonNode>(), changes(after = "2026-12-20T15:00:01Z"))
     }
 
     @Test
