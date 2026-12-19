@@ -48,7 +48,7 @@ class TermsSeedMigrationTest {
     @Test
     fun `다시 migrate 해도 중복되지 않는다`() {
         Flyway.configure().dataSource(url, "postgres", "").schemas("auth").load().migrate()
-        assertEquals(listOf(listOf("11")), query("select count(*) from auth.term_versions"))
+        assertEquals(listOf(listOf("13")), query("select count(*) from auth.term_versions"))
     }
 
     @Test
@@ -87,10 +87,41 @@ class TermsSeedMigrationTest {
     }
 
     @Test
+    fun `4판은 서비스·개인정보에 구글 가입 내용만 더하고 나머지 줄은 3판 그대로다`() {
+        fun lines(code: String, version: String) =
+            query("select body from auth.term_versions where term_code = '$code' and version = '$version'").single().single()!!.lines()
+        fun added(code: String) = lines(code, "4") - lines(code, "3").toSet()
+        fun removed(code: String) = lines(code, "3") - lines(code, "4").toSet()
+
+        assertEquals(
+            listOf(
+                "시행일 2026년 12월 27일",
+                "구글로 가입하는 경우: 아이디와 비밀번호 대신 구글 계정 식별값(구글이 계정마다 정한 고유 번호)을 받습니다. 이메일은 구글이 제공하는 경우에만 받습니다",
+                "보유 기간: 탈퇴할 때까지. 구글 로그인만 하고 가입을 끝내지 않으면 7일이 지난 뒤 삭제합니다",
+            ),
+            added("privacy"),
+        )
+        assertEquals(listOf("시행일 2026년 12월 20일", "보유 기간: 탈퇴할 때까지"), removed("privacy"))
+        val service = added("service")
+        assertEquals(3, service.size)
+        assertEquals("시행일 2026년 12월 27일", service[0])
+        assertEquals(true, service[1].endsWith("구글 계정으로 가입할 때는 구글 로그인을 한 뒤 닉네임을 입력하고 이 약관에 동의하면 완료됩니다."))
+        assertEquals("이 약관은 2026년 12월 27일부터 시행합니다.", service[2])
+        assertEquals(3, removed("service").size)
+
+        val rows = query(
+            "select n.term_code, n.title = p.title, n.required = p.required, n.change_summary is not null " +
+                "from auth.term_versions n join auth.term_versions p on p.term_code = n.term_code and p.version = '3' " +
+                "where n.effective_at = '2026-12-27T00:00:00Z' order by n.term_code",
+        )
+        assertEquals(listOf(listOf("privacy", "t", "t", "t"), listOf("service", "t", "t", "t")), rows)
+    }
+
+    @Test
     fun `새 약관 글에 정하지 않은 빈칸이 남아 있지 않다`() {
         val blanks = query(
             "select term_code, (regexp_matches(body, '【[^】]*】', 'g'))[1] from auth.term_versions " +
-                "where effective_at = '2026-12-20T00:00:00Z' order by 1, 2",
+                "where effective_at >= '2026-12-20T00:00:00Z' order by 1, 2",
         ).distinct()
         assertEquals(emptyList<List<String?>>(), blanks)
     }
