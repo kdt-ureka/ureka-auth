@@ -1,9 +1,14 @@
 package com.ureka.auth
 
 import com.fasterxml.jackson.databind.JsonNode
+import com.github.tomakehurst.wiremock.client.WireMock.get
+import com.github.tomakehurst.wiremock.client.WireMock.okJson
+import com.github.tomakehurst.wiremock.client.WireMock.post
+import com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo
 import com.ureka.auth.support.IntegrationTest
 import com.ureka.auth.support.PRIVACY_TERM
 import com.ureka.auth.support.SERVICE_TERM
+import com.ureka.auth.support.Upstreams
 import com.ureka.auth.support.signupBody
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -100,5 +105,22 @@ class TermBodiesV3ApiTest : IntegrationTest() {
         val missingAge14 = call("POST", "/users", signupBody(proofFor("no14@example.com"), email = "no14@example.com", terms = agreements(required - age14)))
         assertEquals(400, missingAge14.status)
         assertEquals(201, call("POST", "/users", signupBody(proofFor("new@example.com"), email = "new@example.com", terms = agreements(required))).status)
+    }
+
+    @Test
+    fun `적용 뒤에는 소셜 가입도 새 판의 필수 약관에 모두 동의해야 끝난다`() {
+        moveTo(v3At)
+        Upstreams.sso.stubFor(post(urlPathEqualTo("/google/token")).willReturn(okJson("""{"access_token":"google-at"}""")))
+        Upstreams.sso.stubFor(get(urlPathEqualTo("/google/userinfo")).willReturn(okJson("""{"sub":"g-terms"}""")))
+        val state = call("GET", "/sso/google/authorize").cookies().first { it.startsWith("ssoState=") }.substringBefore(";")
+        val arrived = call("GET", "/sso/google/callback?code=c&state=${state.substringAfter("=")}", cookie = state)
+        val ticket = arrived.cookies().first { it.startsWith("ssoSignup=") }.substringBefore(";")
+        fun complete(ids: Collection<String>) =
+            call("POST", "/sso/signup", """{"nickname":"소셜회원","agreements":${agreements(ids)}}""", cookie = ticket)
+
+        val required = v3Ids.filterKeys { it != "marketing" }.values
+        assertEquals("AUTH_TERM_VERSION_CHANGED", complete(listOf(v3Ids.getValue("age14")) + v2Ids.values).errorCode())
+        assertEquals(400, complete(required - v3Ids.getValue("age14")).status)
+        assertEquals(201, complete(required).status)
     }
 }

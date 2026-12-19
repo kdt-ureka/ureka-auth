@@ -558,7 +558,8 @@ class SsoApiTest : IntegrationTest() {
     @Test
     fun `탈퇴한 뒤 같은 소셜 계정으로 오면 처음부터 다시 가입한다`() {
         val social = join()
-        assertEquals(202, call("DELETE", "/users/me", bearer = social.body.path("data").path("accessToken").asText()).status)
+        // 프론트는 소셜 회원에게 입력칸을 보이지 않고 빈 값을 보낸다.
+        assertEquals(202, call("DELETE", "/users/me", """{"email":"","password":""}""", bearer = social.body.path("data").path("accessToken").asText()).status)
         worker.runOnce()
         assertEquals("SIGNUP_REQUIRED", query(arrive().header("Location")!!)["result"])
     }

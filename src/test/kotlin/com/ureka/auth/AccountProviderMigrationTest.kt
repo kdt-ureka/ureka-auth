@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test
 import java.sql.DriverManager
 import java.sql.SQLException
 
-/** V8(관리자 계정)까지 운영하던 DB에 V9를 올리는 상황을 흉내 낸다. 공용 테스트 DB를 건드리지 않으려고 전용 DB를 쓴다. */
+/** V9(약관 3판)까지 운영하던 DB에 V10을 올리는 상황을 흉내 낸다. 공용 테스트 DB를 건드리지 않으려고 전용 DB를 쓴다. */
 class AccountProviderMigrationTest {
     private val database = "ureka_auth_provider_migration_test"
     private val adminUrl = "jdbc:postgresql://127.0.0.1:54329/postgres"
@@ -60,14 +60,14 @@ class AccountProviderMigrationTest {
 
     @Test
     fun `기존 계정은 일반 계정이 되고 가입 상태는 그대로다`() {
-        flyway("8").migrate()
+        flyway("9").migrate()
         update(
             "insert into auth.accounts (user_id, username, email, password_hash, nickname, email_verified_at, status) " +
                 "values (gen_random_uuid(), 'olduser', 'old@example.com', 'x', '옛회원', now(), 'ACTIVE')",
         )
         insertAdminWithoutProvider("rootadmin")
 
-        assertEquals(1, flyway("9").migrate().migrationsExecuted)
+        assertEquals(1, flyway("10").migrate().migrationsExecuted)
 
         assertEquals(
             listOf("LOCAL", "olduser", "ACTIVE"),
@@ -81,8 +81,8 @@ class AccountProviderMigrationTest {
 
     @Test
     fun `provider를 모르는 이전 버전이 넣은 회원도 일반 계정으로 들어간다`() {
-        flyway("9").migrate()
-        // 배포 중에는 이전 버전 서버가 V9가 적용된 DB에 이 모양으로 회원을 넣는다.
+        flyway("10").migrate()
+        // 배포 중에는 이전 버전 서버가 V10이 적용된 DB에 이 모양으로 회원을 넣는다.
         update(
             "insert into auth.accounts (user_id, username, email, password_hash, nickname, email_verified_at, status) " +
                 "values (gen_random_uuid(), 'olduser', 'old@example.com', 'x', '옛회원', now(), 'ACTIVE')",
@@ -94,7 +94,7 @@ class AccountProviderMigrationTest {
     /** SQL은 ureka-docs guides/첫-슈퍼관리자-만들기.md의 3-2를 그대로 옮긴 것이다. psql 변수 자리만 값으로 바꿨다. */
     @Test
     fun `첫 슈퍼관리자 안내의 SQL을 고치지 않고 쓸 수 있다`() {
-        flyway("9").migrate()
+        flyway("10").migrate()
         val guide = """
             WITH account AS (
                 INSERT INTO auth.accounts (user_id, username, password_hash, kind, name, status, password_change_required)
@@ -120,7 +120,7 @@ class AccountProviderMigrationTest {
 
     @Test
     fun `소셜 계정은 아이디와 비밀번호 없이 가입 대기 상태로 만들어진다`() {
-        flyway("9").migrate()
+        flyway("10").migrate()
         insertSocial("g-1")
         assertEquals(
             listOf("PENDING_SIGNUP", null, null, null),
@@ -130,7 +130,7 @@ class AccountProviderMigrationTest {
 
     @Test
     fun `같은 제공자의 같은 사용자는 계정을 하나만 가진다`() {
-        flyway("9").migrate()
+        flyway("10").migrate()
         insertSocial("g-1")
         assertThrows(SQLException::class.java) { insertSocial("g-1") }
         update("insert into auth.accounts (user_id, provider, provider_subject) values (gen_random_uuid(), 'NAVER', 'g-1')")
@@ -138,7 +138,7 @@ class AccountProviderMigrationTest {
 
     @Test
     fun `이메일 중복은 일반 계정끼리만 막는다`() {
-        flyway("9").migrate()
+        flyway("10").migrate()
         insertLocal("localuser", "same@example.com", "일반")
         insertSocial("g-1", ", email", ", 'same@example.com'")
         insertSocial("g-2", ", email", ", 'same@example.com'")
@@ -147,7 +147,7 @@ class AccountProviderMigrationTest {
 
     @Test
     fun `규칙에 어긋난 계정은 DB가 거부한다`() {
-        flyway("9").migrate()
+        flyway("10").migrate()
         val rejected = mapOf(
             "모르는 제공자" to "insert into auth.accounts (user_id, provider, provider_subject) values (gen_random_uuid(), 'KAKAO', 'k-1')",
             "모르는 상태" to "insert into auth.accounts (user_id, provider, provider_subject, status) values (gen_random_uuid(), 'GOOGLE', 'g-1', 'BLOCKED')",
