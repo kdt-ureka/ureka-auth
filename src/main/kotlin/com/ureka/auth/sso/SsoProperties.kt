@@ -16,6 +16,8 @@ data class SsoProperties(
     val providers: Map<String, Client> = emptyMap(),
 ) {
     data class Client(
+        /** 켜기/끄기 스위치. 키를 넣어도 이 값이 true가 아니면 꺼져 있다. 배포가 끝나기 전에 소셜 계정이 생기는 것을 막는다. */
+        val enabled: Boolean = false,
         val clientId: String = "",
         val clientSecret: String = "",
         val authorizeUri: String = "",
@@ -23,9 +25,9 @@ data class SsoProperties(
         val userInfoUri: String = "",
         val scope: String = "",
     ) {
-        /** 클라이언트 ID나 시크릿이 비어 있으면 그 제공자는 꺼진 것으로 본다. */
-        val enabled: Boolean get() = clientId.isNotBlank() && clientSecret.isNotBlank()
+        /** 스위치가 켜져 있고 클라이언트 ID와 시크릿이 모두 있을 때만 쓸 수 있다. */
+        val usable: Boolean get() = enabled && clientId.isNotBlank() && clientSecret.isNotBlank()
 
-        override fun toString() = "Client(clientId=$clientId, clientSecret=***)"
+        override fun toString() = "Client(enabled=$enabled, clientId=$clientId, clientSecret=***)"
     }
 }

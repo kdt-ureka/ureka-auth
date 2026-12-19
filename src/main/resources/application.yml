@@ -146,7 +146,9 @@ ureka:
       signup-ticket-ttl: 30m
       call-timeout: 5s
       providers:
+        # 키를 넣어도 enabled가 true여야 켜진다. 모든 Pod가 새 버전이 된 뒤에 켠다(docs/sso-integration-guide.md 8장).
         google:
+          enabled: ${SSO_GOOGLE_ENABLED:false}
           client-id: ${SSO_GOOGLE_CLIENT_ID:}
           client-secret: ${SSO_GOOGLE_CLIENT_SECRET:}
           authorize-uri: https://accounts.google.com/o/oauth2/v2/auth
@@ -154,6 +156,7 @@ ureka:
           user-info-uri: https://openidconnect.googleapis.com/v1/userinfo
           scope: openid email
         naver:
+          enabled: ${SSO_NAVER_ENABLED:false}
           client-id: ${SSO_NAVER_CLIENT_ID:}
           client-secret: ${SSO_NAVER_CLIENT_SECRET:}
           authorize-uri: https://nid.naver.com/oauth2.0/authorize

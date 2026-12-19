@@ -61,8 +61,10 @@ ureka:
       frontend-callback-url: http://front.test/sso/callback
       providers:
         google:
+          enabled: true
           client-id: google-client
           client-secret: google-secret
         naver:
+          enabled: true
           client-id: naver-client
           client-secret: naver-secret

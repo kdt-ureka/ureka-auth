@@ -96,13 +96,17 @@ class SsoService(
 
     fun completeSignup(ticket: String?, request: SocialSignupRequest): SignupResult {
         val userId = ticket?.takeIf { it.isNotBlank() }?.let(store::findTicket) ?: throw ApiException(ErrorCode.AUTH_UNAUTHORIZED)
+        // 스위치를 끄면 이미 받아 둔 티켓으로도 가입을 끝내지 못한다. 없는 계정이면 아래에서 401이 된다.
+        accounts.findById(userId).ifPresent { if (!isUsable(it.provider)) throw ApiException(ErrorCode.COMMON_SERVICE_UNAVAILABLE) }
         val result = signups.completeSocial(userId, request) ?: throw ApiException(ErrorCode.AUTH_UNAUTHORIZED)
         store.deleteTicket(ticket)
         return result
     }
 
+    private fun isUsable(provider: String) = properties.providers[provider.lowercase()]?.usable == true
+
     private fun config(provider: SsoProvider): SsoProperties.Client =
-        properties.providers[provider.key]?.takeIf { it.enabled } ?: throw SsoException(SsoError.SSO_PROVIDER_UNAVAILABLE)
+        properties.providers[provider.key]?.takeIf { it.usable } ?: throw SsoException(SsoError.SSO_PROVIDER_UNAVAILABLE)
 
     private fun redirectUri(provider: SsoProvider) = "${properties.redirectBaseUrl.trimEnd('/')}/api/auth/v1/sso/${provider.key}/callback"
 

@@ -22,6 +22,10 @@ import com.ureka.auth.support.Upstreams
 import com.ureka.auth.support.agreements
 import com.ureka.auth.support.refreshCookie
 import com.ureka.auth.support.signupBody
+import com.ureka.auth.sso.PendingLogin
+import com.ureka.auth.sso.SsoProperties
+import com.ureka.auth.sso.SsoProvider
+import com.ureka.auth.sso.SsoStore
 import com.ureka.common.Secrets
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -30,14 +34,18 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.env.YamlPropertySourceLoader
 import org.springframework.boot.test.system.CapturedOutput
 import org.springframework.boot.test.system.OutputCaptureExtension
+import org.springframework.core.io.FileSystemResource
 import org.springframework.test.context.TestPropertySource
 import org.springframework.web.util.UriComponentsBuilder
 import java.net.URLEncoder
 import java.security.MessageDigest
 import java.time.Duration
 import java.util.Base64
+import java.util.UUID
 
 class SsoApiTest : IntegrationTest() {
     private class Started(val state: String, val cookie: String, val query: Map<String, String>, val location: String)
@@ -627,6 +635,89 @@ class SsoDisabledProviderTest : IntegrationTest() {
     @Test
     fun `켜진 제공자는 그대로 동작한다`() {
         assertTrue(call("GET", "/sso/google/authorize").header("Location")!!.contains("/google/authorize?"))
+    }
+}
+
+/** 키는 있지만 스위치가 꺼진 상태. 배포 중과 긴급 차단 때가 이렇다. 그 전에 만들어진 소셜 계정은 DB에 남아 있다. */
+@TestPropertySource(properties = ["ureka.auth.sso.providers.google.enabled=false"])
+class SsoSwitchedOffTest : IntegrationTest() {
+    @Autowired private lateinit var store: SsoStore
+
+    private val unavailable = "http://front.test/sso/callback?result=ERROR&provider=google&error=SSO_PROVIDER_UNAVAILABLE"
+
+    private fun insertGoogle(status: String, nickname: String?): UUID = Secrets.uuidV7().also {
+        jdbc.update(
+            "insert into auth.accounts (user_id, provider, provider_subject, email, nickname, status) values (?, 'GOOGLE', ?, 'user@example.com', ?, ?)",
+            it, "g-$it", nickname, status,
+        )
+    }
+
+    private fun data(r: ApiResult) = r.body.path("data")
+
+    @Test
+    fun `키가 있어도 스위치가 꺼져 있으면 시작하지 못한다`() {
+        assertEquals(unavailable, call("GET", "/sso/google/authorize").header("Location"))
+        assertEquals(0, redis.keys("auth:sso:*").size)
+    }
+
+    @Test
+    fun `끄기 전에 시작한 로그인이 돌아와도 구글을 부르지 않고 계정을 만들지 않는다`() {
+        store.saveState("state-1", PendingLogin(SsoProvider.GOOGLE, "verifier"))
+
+        val r = call("GET", "/sso/google/callback?code=code-1&state=state-1", cookie = "ssoState=state-1")
+
+        assertEquals(unavailable, r.header("Location"))
+        assertEquals(0, Upstreams.sso.findAll(anyRequestedFor(urlPathMatching(".*"))).size)
+        assertEquals(0, jdbc.queryForObject("select count(*) from auth.accounts", Int::class.java))
+    }
+
+    @Test
+    fun `끄기 전에 받은 티켓으로도 가입을 끝내지 못한다`() {
+        val userId = insertGoogle("PENDING_SIGNUP", null)
+        store.saveTicket("ticket-1", userId)
+
+        val r = call("POST", "/sso/signup", """{"nickname":"소셜회원","agreements":${agreements()}}""", cookie = "ssoSignup=ticket-1")
+
+        assertEquals(503, r.status)
+        assertEquals("COMMON_SERVICE_UNAVAILABLE", r.errorCode())
+        assertEquals("PENDING_SIGNUP", jdbc.queryForObject("select status from auth.accounts where user_id = ?", String::class.java, userId))
+    }
+
+    /** 문제가 생겼을 때 소셜 계정을 모르는 이전 이미지로 되돌리지 않고, 이 버전에서 스위치만 끈다. 그때 일반 회원의 기능이 모두 되는지 본다. */
+    @Test
+    fun `같은 이메일의 소셜 계정이 남아 있어도 일반 회원의 가입, 로그인, 아이디 찾기, 비밀번호 재설정이 된다`() {
+        insertGoogle("ACTIVE", "소셜회원")
+        insertGoogle("PENDING_SIGNUP", null)
+
+        assertEquals(201, call("POST", "/users", signupBody(proofFor("user@example.com"), email = "user@example.com", nickname = "일반회원")).status)
+        val username = jdbc.queryForObject("select username from auth.accounts where provider = 'LOCAL'", String::class.java)!!
+        for (loginId in listOf("user@example.com", username)) {
+            val login = call("POST", "/login", """{"loginId":"$loginId","password":"$PASSWORD"}""")
+            assertEquals(200, login.status, loginId)
+            assertEquals("일반회원", data(login).path("user").path("nickname").asText())
+        }
+        // 같은 이메일로 코드를 다시 받으려면 재발송 제한 시간이 지나야 한다.
+        clock.advance(Duration.ofMinutes(2))
+        assertEquals(200, call("POST", "/username-lookups", """{"email":"user@example.com","emailVerificationToken":"${proofFor("user@example.com")}"}""").status)
+        clock.advance(Duration.ofMinutes(2))
+        val reset = call("POST", "/password-resets", """{"email":"user@example.com","emailVerificationToken":"${proofFor("user@example.com")}","newPassword":"newpass9876"}""")
+        assertTrue(reset.status in 200..299, "${reset.status} ${reset.body}")
+        assertEquals(200, call("POST", "/login", """{"loginId":"user@example.com","password":"newpass9876"}""").status)
+    }
+}
+
+/** 스위치의 기본값. 배포 설정에서 빠뜨렸을 때 켜지면 안 된다. */
+class SsoDefaultOffTest {
+    @Test
+    fun `스위치를 적지 않으면 키가 있어도 꺼져 있다`() {
+        assertFalse(SsoProperties.Client(clientId = "id", clientSecret = "secret").usable)
+        assertTrue(SsoProperties.Client(enabled = true, clientId = "id", clientSecret = "secret").usable)
+        assertFalse(SsoProperties.Client(enabled = true, clientId = "id").usable)
+
+        val yml = YamlPropertySourceLoader().load("main", FileSystemResource("src/main/resources/application.yml"))
+        val value = { key: String -> yml.firstNotNullOf { it.getProperty("ureka.auth.sso.providers.$key.enabled") }.toString() }
+        assertEquals("\${SSO_GOOGLE_ENABLED:false}", value("google"))
+        assertEquals("\${SSO_NAVER_ENABLED:false}", value("naver"))
     }
 }
 

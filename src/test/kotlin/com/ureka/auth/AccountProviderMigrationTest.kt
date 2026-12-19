@@ -145,6 +145,16 @@ class AccountProviderMigrationTest {
         assertThrows(SQLException::class.java) { insertLocal("otheruser", "same@example.com", "다른") }
     }
 
+    /** 그래서 소셜 계정이 하나라도 생긴 뒤에는 V10 이전 이미지로 되돌리지 않는다(docs/sso-integration-guide.md 8장). */
+    @Test
+    fun `이메일로만 찾는 이전 버전의 조회에는 같은 이메일의 계정이 둘 나온다`() {
+        flyway("10").migrate()
+        insertLocal("localuser", "same@example.com", "일반")
+        insertSocial("g-1", ", email", ", 'same@example.com'")
+        assertEquals("2", row("select count(*) from auth.accounts where email = 'same@example.com' and kind = 'MEMBER'").single())
+        assertEquals("1", row("select count(*) from auth.accounts where email = 'same@example.com' and provider = 'LOCAL'").single())
+    }
+
     @Test
     fun `규칙에 어긋난 계정은 DB가 거부한다`() {
         flyway("10").migrate()

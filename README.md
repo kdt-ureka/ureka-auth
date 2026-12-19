@@ -57,6 +57,7 @@ API 문서는 `API_DOCS_ENABLED=true`일 때 열립니다. 기준 화면은 API 
 | `API_DOCS_ENABLED` | API 문서 공개 여부 |
 | `LOG_FORMAT` | 로그 형식. 비우면 JSON. 로컬에서만 `text`를 씁니다([로그](#로그)) |
 | `SSO_REDIRECT_BASE_URL`, `SSO_FRONTEND_CALLBACK_URL` | 소셜 로그인의 콜백 주소 앞부분과 결과를 받을 프론트 화면. 브라우저가 보는 주소를 씁니다 |
+| `SSO_GOOGLE_ENABLED`, `SSO_NAVER_ENABLED` | 소셜 로그인 켜기/끄기. 기본 `false`. 모든 Pod가 새 버전이 된 뒤에 켭니다 |
 | `SSO_GOOGLE_CLIENT_ID`, `SSO_GOOGLE_CLIENT_SECRET`, `SSO_NAVER_CLIENT_ID`, `SSO_NAVER_CLIENT_SECRET` | 소셜 로그인 제공자 자격. 비어 있는 제공자는 꺼집니다 |
 
 진행 기록은 `docs/PROGRESS.md`, 구현 계획은 `docs/plans`에 있습니다. 소셜 로그인(구글·네이버) 연동 방법은 `docs/sso-integration-guide.md`에 있습니다.
