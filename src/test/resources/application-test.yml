@@ -3,6 +3,9 @@ spring:
     url: jdbc:postgresql://127.0.0.1:54329/ureka_auth_test
     username: postgres
     password: ""
+    hikari:
+      # 설정이 다른 컨텍스트마다 풀이 따로 생긴다. 노는 연결을 10개씩 잡아 두면 DB의 연결 한도(100)를 넘는다.
+      minimum-idle: 1
   data:
     redis:
       host: 127.0.0.1

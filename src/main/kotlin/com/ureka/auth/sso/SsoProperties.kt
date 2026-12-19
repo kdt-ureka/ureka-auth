@@ -13,8 +13,20 @@ data class SsoProperties(
     val stateTtl: Duration,
     val signupTicketTtl: Duration,
     val callTimeout: Duration,
+    /** 제공자 로그인만 하고 가입을 끝내지 않은 계정을 두는 기간. 지나면 이메일을 포함해 행을 지운다. */
+    val pendingRetention: Duration = Duration.ofDays(7),
+    val limit: Limit = Limit(),
     val providers: Map<String, Client> = emptyMap(),
 ) {
+    /** 같은 IP의 요청 제한. 로그인 시작과 가입 완료를 따로 센다. 같은 와이파이를 쓰는 여러 사람이 막히지 않게 넉넉하게 잡는다. */
+    data class Limit(val ipPerMinute: Int = 30, val ipPerDay: Int = 500)
+
+    init {
+        require(limit.ipPerMinute > 0 && limit.ipPerDay > 0) { "SSO_LIMIT_* 값은 1 이상이어야 합니다." }
+        // 가입 티켓이 살아 있는 동안 계정을 지우면 안 된다. 0이나 음수면 방금 만든 계정까지 지운다.
+        require(pendingRetention > signupTicketTtl) { "pending-retention은 signup-ticket-ttl보다 길어야 합니다." }
+    }
+
     data class Client(
         /** 켜기/끄기 스위치. 키를 넣어도 이 값이 true가 아니면 꺼져 있다. 배포가 끝나기 전에 소셜 계정이 생기는 것을 막는다. */
         val enabled: Boolean = false,

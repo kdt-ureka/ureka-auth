@@ -145,6 +145,12 @@ ureka:
       state-ttl: 10m
       signup-ticket-ttl: 30m
       call-timeout: 5s
+      # 제공자 로그인만 하고 가입을 끝내지 않은 계정을 두는 기간
+      pending-retention: 7d
+      # 같은 IP의 요청 제한. 로그인 시작과 가입 완료를 따로 센다.
+      limit:
+        ip-per-minute: ${SSO_LIMIT_IP_PER_MINUTE:30}
+        ip-per-day: ${SSO_LIMIT_IP_PER_DAY:500}
       providers:
         # 키를 넣어도 enabled가 true여야 켜진다. 모든 Pod가 새 버전이 된 뒤에 켠다(docs/sso-integration-guide.md 8장).
         google:

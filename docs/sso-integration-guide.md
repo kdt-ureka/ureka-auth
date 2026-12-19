@@ -81,6 +81,7 @@ sequenceDiagram
 | 401 | `AUTH_UNAUTHORIZED` | 쿠키 없음, 만료(30분), 이미 가입을 끝낸 티켓 |
 | 409 | `AUTH_DUPLICATED_VALUE` | 닉네임 중복(`details[0].field = nickname`) |
 | 409 | `AUTH_TERM_VERSION_CHANGED` | 약관 버전이 바뀜. 약관을 다시 조회 |
+| 429 | `RATE_LIMITED` | 같은 IP에서 너무 많이 보냄(1분 30번, 하루 500번) |
 | 503 | `COMMON_SERVICE_UNAVAILABLE` | 저장소 장애, 그 제공자를 끔 |
 
 400과 409는 같은 티켓으로 고쳐서 다시 보낼 수 있습니다. 닉네임 규칙과 약관 규칙은 Validation 기준 문서 v1.0의 회원가입과 같습니다.
@@ -97,6 +98,7 @@ sequenceDiagram
 | `SSO_PROVIDER_UNAVAILABLE` | 그 제공자가 꺼져 있거나 키가 없음 | 해당 버튼을 쓸 수 없다고 안내 |
 | `SSO_ACCOUNT_UNAVAILABLE` | 탈퇴 처리 중인 계정 | 로그인할 수 없다고 안내 |
 | `SSO_TEMPORARILY_UNAVAILABLE` | 서버 저장소 장애 등 | 재시도 안내 |
+| `SSO_RATE_LIMITED` | 같은 IP에서 너무 많이 시작함(1분 30번, 하루 500번) | 재시도 안내 |
 
 ## 4. 제공자 콘솔 등록
 
@@ -138,6 +140,7 @@ sequenceDiagram
 
 - 스위치가 `true`이고 ID와 시크릿이 모두 있는 제공자만 켜집니다. 꺼진 제공자로 시작하면 `SSO_PROVIDER_UNAVAILABLE`로 돌려보냅니다.
 - 시크릿은 저장소에 커밋하지 않습니다. prod는 `ureka-gitops`의 비밀 묶음으로 넣습니다.
+- `SSO_LIMIT_IP_PER_MINUTE`(30), `SSO_LIMIT_IP_PER_DAY`(500)로 같은 IP의 요청 제한을 바꿉니다.
 - 쿠키의 `Secure` 여부는 기존 `COOKIE_SECURE`를 따릅니다.
 - 제공자 주소, state 유효 시간(10분), 가입 티켓 유효 시간(30분), 호출 제한 시간(5초)은 `application.yml`의 `ureka.auth.sso`에 있습니다.
 
@@ -177,8 +180,8 @@ sequenceDiagram
 
 - **실제 구글·네이버 확인.** 구글은 로컬에서 실제 계정으로 가입과 다시 로그인을 확인했습니다. 구글 화면에서 취소하기와 소셜 회원 탈퇴는 자동 테스트로만 확인했습니다. 네이버는 앱을 등록하지 않아 가짜 서버로만 시험했습니다.
 - **계정 연결.** 같은 이메일의 일반 계정이 있어도 합치지 않고 따로 만듭니다. 기존 계정에 소셜 로그인을 붙이는 기능은 없습니다.
-- **가입을 끝내지 않은 계정.** 제공자 로그인만 하고 닉네임·약관을 안 낸 계정(`PENDING_SIGNUP`)이 남습니다. 제공자가 준 이메일도 같이 남습니다. 다시 오면 이어서 가입하지만, 오래된 것을 지우는 작업은 없습니다.
-- **요청 제한.** SSO 경로에는 횟수 제한이 없습니다.
+- **가입을 끝내지 않은 계정.** 제공자 로그인만 하고 닉네임·약관을 안 낸 계정(`PENDING_SIGNUP`)은 만든 지 7일이 지나면 제공자가 준 이메일과 함께 지웁니다(1시간마다). 그 전에 다시 오면 이어서 가입합니다.
+- **요청 제한.** 같은 IP에서 로그인 시작과 가입 완료를 각각 1분 30번, 하루 500번까지 받습니다. 콜백은 시작할 때 만든 state가 있어야 제공자를 부르므로 따로 세지 않습니다.
 - **아이디 찾기·비밀번호 재설정.** 일반 계정만 됩니다. 소셜 계정만 있는 이메일은 404입니다.
 - **탈퇴.** 접수 뒤의 처리는 일반 회원과 같습니다(202, 접수 후 재시도). 소셜 회원은 비밀번호가 없어서 이메일·비밀번호 확인을 건너뛰고 로그인 토큰만으로 받습니다. 프론트는 한 번 더 묻습니다. 구글·네이버 쪽의 연결 동의는 취소하지 않습니다.
 - **구글 사용자 확인.** ID 토큰은 쓰지 않습니다. 서버가 우리 클라이언트 시크릿과 PKCE로 인가 코드를 직접 교환하고, 그 응답으로 받은 액세스 토큰으로 구글의 사용자 정보 주소를 HTTPS로 조회합니다. 브라우저가 보낸 토큰이나 사용자 ID는 받지 않으므로, 다른 앱에 발급된 토큰이나 꾸민 값이 들어올 길이 없습니다. 계정은 바뀔 수 있는 이메일이 아니라 `sub`로만 찾습니다.
@@ -204,6 +207,8 @@ sequenceDiagram
 | `.../sso/SsoProvider.kt` | 제공자별 차이(PKCE, 응답 모양) |
 | `.../sso/SsoStore.kt` | Redis의 state와 가입 티켓 |
 | `.../sso/SsoProperties.kt` | 설정 |
+| `.../sso/PendingSignupCleaner.kt` | 가입을 끝내지 않은 계정 정리 |
+| `.../ratelimit/IpRateLimiter.kt` | 같은 IP의 요청 횟수(인증 메일과 함께 씀) |
 | `.../account/SignupService.kt` | `completeSocial`: 가입 대기 계정을 닉네임·약관으로 활성화 |
 | `src/main/resources/db/migration/V10__account_provider.sql` | `provider`, `provider_subject`와 제약 |
 | `src/test/kotlin/com/ureka/auth/SsoApiTest.kt` | 통합 테스트 |

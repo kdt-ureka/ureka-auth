@@ -6,12 +6,14 @@ import com.ureka.auth.account.AccountStatus
 import com.ureka.auth.account.SignupResult
 import com.ureka.auth.account.SignupService
 import com.ureka.auth.account.SocialSignupRequest
+import com.ureka.auth.ratelimit.IpRateLimiter
 import com.ureka.auth.token.IssuedTokens
 import com.ureka.auth.token.TokenService
 import com.ureka.common.ApiException
 import com.ureka.common.ErrorCode
 import com.ureka.common.InputRules
 import com.ureka.common.Secrets
+import io.micrometer.core.instrument.MeterRegistry
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Service
 import org.springframework.web.util.UriComponentsBuilder
@@ -27,6 +29,7 @@ enum class SsoError {
     SSO_PROVIDER_UNAVAILABLE,
     SSO_ACCOUNT_UNAVAILABLE,
     SSO_TEMPORARILY_UNAVAILABLE,
+    SSO_RATE_LIMITED,
 }
 
 class SsoException(val error: SsoError) : RuntimeException(error.name)
@@ -54,12 +57,16 @@ class SsoService(
     private val signups: SignupService,
     private val tokens: TokenService,
     private val clock: Clock,
+    private val limiter: IpRateLimiter,
+    private val meters: MeterRegistry,
 ) {
     fun provider(key: String): SsoProvider = SsoProvider.of(key) ?: throw ApiException(ErrorCode.COMMON_NOT_FOUND)
 
     /** 제공자 로그인 화면의 주소를 만든다. state는 Redis와 브라우저 쿠키 양쪽에 두고 돌아올 때 맞춰 본다. */
-    fun authorize(provider: SsoProvider): SsoAuthorization {
+    fun authorize(provider: SsoProvider, clientIp: String): SsoAuthorization {
         val config = config(provider)
+        // 콜백은 여기서 만든 state가 있어야 제공자를 부르므로, 시작 횟수를 막으면 콜백의 제공자 호출과 계정 생성도 함께 묶인다.
+        if (!withinLimit("authorize", clientIp)) throw SsoException(SsoError.SSO_RATE_LIMITED)
         val state = Secrets.randomToken()
         val codeVerifier = if (provider.pkce) Secrets.randomToken() else null
         store.saveState(state, PendingLogin(provider, codeVerifier))
@@ -94,14 +101,20 @@ class SsoService(
         }
     }
 
-    fun completeSignup(ticket: String?, request: SocialSignupRequest): SignupResult {
-        val userId = ticket?.takeIf { it.isNotBlank() }?.let(store::findTicket) ?: throw ApiException(ErrorCode.AUTH_UNAUTHORIZED)
+    fun completeSignup(ticket: String?, request: SocialSignupRequest, clientIp: String): SignupResult {
+        if (ticket.isNullOrBlank()) throw ApiException(ErrorCode.AUTH_UNAUTHORIZED)
+        if (!withinLimit("signup", clientIp)) throw ApiException(ErrorCode.RATE_LIMITED)
+        val userId = store.findTicket(ticket) ?: throw ApiException(ErrorCode.AUTH_UNAUTHORIZED)
         // 스위치를 끄면 이미 받아 둔 티켓으로도 가입을 끝내지 못한다. 없는 계정이면 아래에서 401이 된다.
         accounts.findById(userId).ifPresent { if (!isUsable(it.provider)) throw ApiException(ErrorCode.COMMON_SERVICE_UNAVAILABLE) }
         val result = signups.completeSocial(userId, request) ?: throw ApiException(ErrorCode.AUTH_UNAUTHORIZED)
         store.deleteTicket(ticket)
         return result
     }
+
+    private fun withinLimit(step: String, clientIp: String): Boolean =
+        limiter.tryCount("auth:sso:ip:$step", clientIp, properties.limit.ipPerMinute, properties.limit.ipPerDay)
+            .also { if (!it) meters.counter("auth.sso.limit.rejected", "step", step).increment() }
 
     private fun isUsable(provider: String) = properties.providers[provider.lowercase()]?.usable == true
 

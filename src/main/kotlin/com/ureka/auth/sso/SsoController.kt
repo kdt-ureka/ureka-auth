@@ -7,6 +7,7 @@ import com.ureka.auth.config.AuthProperties
 import com.ureka.auth.token.RefreshCookie
 import com.ureka.common.ApiException
 import com.ureka.common.ApiResponse
+import jakarta.servlet.http.HttpServletRequest
 import org.slf4j.LoggerFactory
 import org.springframework.http.CacheControl
 import org.springframework.http.HttpHeaders
@@ -44,10 +45,10 @@ class SsoController(
     private val log = LoggerFactory.getLogger(javaClass)
 
     @GetMapping("/{provider}/authorize")
-    fun authorize(@PathVariable("provider") key: String): ResponseEntity<Void> {
+    fun authorize(@PathVariable("provider") key: String, http: HttpServletRequest): ResponseEntity<Void> {
         val provider = sso.provider(key)
         return orFailure(provider) {
-            val authorization = sso.authorize(provider)
+            val authorization = sso.authorize(provider, http.remoteAddr)
             redirect(authorization.url, cookie(SSO_STATE_COOKIE, authorization.state, properties.stateTtl))
         }
     }
@@ -82,8 +83,9 @@ class SsoController(
     fun signup(
         @CookieValue(SSO_SIGNUP_COOKIE, required = false) ticket: String?,
         @RequestBody request: SocialSignupRequest,
+        http: HttpServletRequest,
     ): ResponseEntity<ApiResponse<AuthResponse>> {
-        val result = sso.completeSignup(ticket, request)
+        val result = sso.completeSignup(ticket, request, http.remoteAddr)
         return ResponseEntity.status(HttpStatus.CREATED)
             .headers(cookies(refreshCookie.issue(result.tokens.refreshToken, result.tokens.refreshExpiresAt), clear(SSO_SIGNUP_COOKIE)))
             .body(ApiResponse(AuthResponse(result.account.view(), result.tokens.accessToken, result.tokens.expiresAt, "/")))
